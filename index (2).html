@@ -1,0 +1,2287 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CarLog - บันทึกค่าน้ำมัน & ดูแลรถ</title>
+    <!-- PWA Meta & Manifest -->
+    <meta name="theme-color" content="#1d4ed8">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="CarLog">
+    <link rel="manifest" id="pwa-manifest-link" href="./manifest.json">
+    <link rel="apple-touch-icon" id="pwa-apple-icon" href="https://placehold.co/192x192/1d4ed8/ffffff?text=CarLog">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js สำหรับกราฟสรุปผล -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Google Fonts: Noto Sans Thai (หัวข้อ & ตัวเลขสำคัญ) & Sarabun (ข้อความทั่วไป) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@500;600;700;800&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Sarabun', 'Noto Sans Thai', 'sans-serif'],
+                        heading: ['Noto Sans Thai', 'Sarabun', 'sans-serif'],
+                        num: ['Noto Sans Thai', 'Sarabun', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#f8fafc',
+                            100: '#f1f5f9',
+                            200: '#e2e8f0',
+                            700: '#334155',
+                            800: '#1e293b',
+                            900: '#0f172a',
+                        },
+                        accent: {
+                            500: '#4f46e5',
+                            600: '#4338ca',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* ซ่อน Scrollbar แต่ยังเลื่อนได้ */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        /* ปรับแต่ง Input ตัวเลขไม่ให้มีลูกศรขึ้นลง */
+        input[type=number]::-webkit-inner-spin-button, 
+        input[type=number]::-webkit-outer-spin-button { 
+            -webkit-appearance: none; 
+            margin: 0; 
+        }
+        input[type=number] {
+            -moz-appearance: textfield;
+        }
+        body {
+            background-color: #eef2f6;
+            font-family: 'Sarabun', 'Noto Sans Thai', sans-serif;
+            font-size: 16px;
+            -webkit-tap-highlight-color: transparent;
+        }
+        h1, h2, h3, h4, .font-heading, .font-num {
+            font-family: 'Noto Sans Thai', 'Sarabun', sans-serif;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased selection:bg-blue-100 selection:text-blue-900">
+
+    <!-- Mobile App Container -->
+    <div class="max-w-md mx-auto min-h-screen bg-[#eef2f6] shadow-2xl relative flex flex-col pb-28">
+
+        <!-- Top App Header (ปรับไล่เฉดสีน้ำเงินโคบอลต์ ดูมีมิติและสดใสขึ้น) -->
+        <header id="app-header" class="bg-gradient-to-r from-blue-700 via-blue-600 to-indigo-600 text-white sticky top-0 z-30 shadow-md px-4 py-3.5 flex items-center justify-between transition-colors duration-300">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur-xs text-white flex items-center justify-center shadow-inner border border-white/20">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="font-bold text-xl tracking-tight text-white leading-none">CarLog</h1>
+                    <p class="text-xs text-blue-100 mt-1 font-medium" id="header-subtitle">บันทึกค่าน้ำมันไวใน 10 วิ</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <button type="button" id="btn-pull-sheets" onclick="pullFuelLogsFromSheets()" class="text-xs font-semibold text-white/95 hover:text-white px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-xs transition" title="ดึงข้อมูลจาก Google Sheets">
+                    <span id="pull-sheets-icon">🔄</span>
+                    <span class="hidden sm:inline">ดึงข้อมูล</span>
+                </button>
+                <button type="button" id="btn-sync-sheets" onclick="syncPendingFuelLogs()" class="text-xs font-bold text-slate-900 bg-amber-300 hover:bg-amber-200 px-2.5 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1" title="ซิงค์ข้อมูลขึ้น Google Sheets">
+                    <span id="sync-sheets-icon">☁️</span>
+                    <span id="sync-sheets-label">ซิงค์</span>
+                </button>
+                <button type="button" onclick="openCarManagerModal()" class="text-xs font-semibold text-white/95 hover:text-white px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-xs transition" title="จัดการรถ (แก้ไข/ลบ)">
+                    จัดการรถ
+                </button>
+                <button type="button" onclick="openSettingsModal()" class="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-xs transition flex items-center justify-center text-base" title="ตั้งค่าและรีเซตข้อมูล">
+                    ⚙️
+                </button>
+            </div>
+        </header>
+
+        <!-- Smart Alert Banner (แสดงเฉพาะเมื่อมีแจ้งเตือนของรถคันที่เลือก) -->
+        <div id="smart-alert-container" class="hidden px-4 pt-3.5">
+            <button onclick="switchTab('care')" class="w-full bg-gradient-to-r from-amber-50 to-orange-50 border-2 border-amber-300 rounded-2xl p-3.5 flex items-center justify-between text-left shadow-sm active:scale-[0.99] transition">
+                <div class="flex items-center gap-3">
+                    <span class="flex h-3 w-3 relative shrink-0">
+                        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-75"></span>
+                        <span class="relative inline-flex rounded-full h-3 w-3 bg-amber-600"></span>
+                    </span>
+                    <p id="smart-alert-text" class="text-sm font-bold text-amber-950 leading-snug"></p>
+                </div>
+                <svg class="w-5 h-5 text-amber-700 shrink-0 ml-2" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+                </svg>
+            </button>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- TAB 1: เติมน้ำมัน (FAST ENTRY SCREEN)       -->
+        <!-- ========================================== -->
+        <main id="tab-fuel" class="flex-1 px-4 pt-4 space-y-4">
+            
+            <!-- Car Switcher Pills -->
+            <div>
+                <div class="flex items-center justify-between mb-2 px-0.5">
+                    <span class="text-sm font-bold text-slate-700">เลือกรถที่เติม</span>
+                    <span id="fuel-last-odo-badge" class="text-sm font-bold font-num text-blue-700 bg-blue-100/80 px-2.5 py-0.5 rounded-lg">ไมล์ล่าสุด: -</span>
+                </div>
+                <div id="fuel-car-selector" class="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                    <!-- Car buttons rendered via JS -->
+                </div>
+            </div>
+
+            <!-- Main Fast Input Card -->
+            <form id="fuel-form" onsubmit="handleFuelSubmit(event)" class="bg-white rounded-3xl p-5 shadow-md shadow-slate-200/70 border border-slate-200/80 space-y-5">
+                
+                <!-- 0. วันที่เติมน้ำมัน (Date Picker สำหรับจดย้อนหลัง) -->
+                <div class="flex items-center justify-between bg-blue-50/70 px-4 py-3 rounded-2xl border border-blue-200/70">
+                    <div class="flex items-center gap-2">
+                        <svg class="w-5 h-5 text-blue-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                        </svg>
+                        <span class="text-sm font-bold text-slate-700">วันที่เติม</span>
+                        <span id="date-today-badge" class="text-xs font-bold bg-emerald-500 text-white px-2.5 py-0.5 rounded-lg shadow-xs">วันนี้</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <input type="date" id="input-date" required onchange="handleFuelDateChange()"
+                            class="bg-transparent text-sm font-bold font-num text-slate-900 focus:outline-none text-right cursor-pointer">
+                        <button type="button" id="btn-reset-today" onclick="resetFuelDateToToday()" class="hidden text-xs font-bold text-white bg-blue-600 px-2.5 py-1 rounded-lg hover:bg-blue-700 transition shadow-xs">
+                            วันนี้
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 1. เลขไมล์หน้าปัด (Odometer) -->
+                <div>
+                    <div class="flex justify-between items-baseline mb-2">
+                        <label for="input-odometer" class="text-base font-bold text-slate-800">เลขไมล์หน้าปัด (กม.)</label>
+                        <span id="odo-hint" class="text-sm text-blue-600 font-bold font-num">ครั้งก่อน: 45,210</span>
+                    </div>
+                    <div class="relative">
+                        <input type="number" id="input-odometer" required inputmode="numeric" placeholder="กรอกเลขไมล์ปัจจุบัน"
+                            class="w-full bg-slate-50 border-2 border-slate-200 rounded-2xl px-4 py-4 text-3xl font-extrabold font-num text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white transition">
+                        <span class="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">KM</span>
+                    </div>
+                    <p id="odo-diff-preview" class="text-xs text-emerald-600 mt-1.5 hidden font-bold"></p>
+                </div>
+
+                <!-- 2. ยอดเงิน / จำนวนลิตร / ราคาต่อลิตร (Auto-Calculate) -->
+                <div class="pt-3 border-t border-slate-100">
+                    <div class="flex items-center justify-between mb-2">
+                        <label class="text-base font-bold text-slate-800">ยอดเงินที่จ่าย (บาท)</label>
+                        <!-- Quick Amount Pills -->
+                        <div class="flex gap-1.5">
+                            <button type="button" onclick="setQuickAmount(500)" class="px-2.5 py-1.5 text-xs font-num font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl transition active:scale-95">500</button>
+                            <button type="button" onclick="setQuickAmount(800)" class="px-2.5 py-1.5 text-xs font-num font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl transition active:scale-95">800</button>
+                            <button type="button" onclick="setQuickAmount(1000)" class="px-2.5 py-1.5 text-xs font-num font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl transition active:scale-95">1,000</button>
+                            <button type="button" onclick="setQuickAmount(1500)" class="px-2.5 py-1.5 text-xs font-num font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl transition active:scale-95">1,500</button>
+                        </div>
+                    </div>
+                    
+                    <div class="relative mb-3.5">
+                        <input type="number" step="0.01" id="input-amount" required inputmode="decimal" placeholder="0.00" oninput="autoCalcFuel('amount')"
+                            class="w-full bg-blue-50/40 border-2 border-blue-200 rounded-2xl px-4 py-4 text-3xl font-extrabold font-num text-blue-700 focus:outline-none focus:border-blue-600 focus:bg-white transition">
+                        <span class="absolute right-4 top-1/2 -translate-y-1/2 text-lg font-extrabold text-blue-400">฿</span>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label for="input-price" class="block text-sm font-bold text-slate-600 mb-1.5">ราคาลิตรละ (บาท)</label>
+                            <input type="number" step="0.01" id="input-price" required inputmode="decimal" placeholder="35.85" oninput="autoCalcFuel('price')"
+                                class="w-full bg-slate-50 border-2 border-slate-200 rounded-2xl px-3.5 py-3 text-xl font-extrabold font-num text-slate-800 focus:outline-none focus:border-blue-600 focus:bg-white transition">
+                        </div>
+                        <div>
+                            <label for="input-liters" class="block text-sm font-bold text-slate-600 mb-1.5">จำนวนลิตร</label>
+                            <input type="number" step="0.01" id="input-liters" required inputmode="decimal" placeholder="0.00" oninput="autoCalcFuel('liters')"
+                                class="w-full bg-slate-50 border-2 border-slate-200 rounded-2xl px-3.5 py-3 text-xl font-extrabold font-num text-emerald-700 focus:outline-none focus:border-blue-600 focus:bg-white transition">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. ชนิดน้ำมัน & ยี่ห้อปั๊ม (Pre-filled by Car Default + เพิ่มเองได้) -->
+                <div class="grid grid-cols-2 gap-3 pt-3 border-t border-slate-100">
+                    <div>
+                        <label for="input-fuel-type" class="block text-sm font-bold text-slate-600 mb-1.5">ชนิดน้ำมัน</label>
+                        <select id="input-fuel-type" onchange="handleFuelTypeSelectChange()" class="w-full bg-slate-50 border-2 border-slate-200 rounded-2xl px-3 py-3 text-base font-bold text-slate-800 focus:outline-none focus:border-blue-600">
+                            <!-- Rendered dynamically via JS -->
+                        </select>
+                    </div>
+                    <div>
+                        <label for="input-brand" class="block text-sm font-bold text-slate-600 mb-1.5">ยี่ห้อปั๊ม</label>
+                        <select id="input-brand" onchange="handleBrandSelectChange()" class="w-full bg-slate-50 border-2 border-slate-200 rounded-2xl px-3 py-3 text-base font-bold text-slate-800 focus:outline-none focus:border-blue-600">
+                            <!-- Rendered dynamically via JS -->
+                        </select>
+                    </div>
+                </div>
+
+                <!-- 4. สวิตช์เติมเต็มถัง พิกัดปั๊ม และ Note -->
+                <div class="pt-3 border-t border-slate-100 space-y-3.5">
+                    <!-- Full Tank Toggle -->
+                    <div class="flex items-center justify-between bg-emerald-50/70 px-4 py-3 rounded-2xl border border-emerald-200/80">
+                        <div>
+                            <span class="text-base font-bold text-emerald-950 block">เติมเต็มถัง</span>
+                            <span class="text-xs text-emerald-700 font-medium">ใช้คำนวณอัตราสิ้นเปลือง กม./ลิตร</span>
+                        </div>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="input-full-tank" checked class="sr-only peer">
+                            <div class="w-12 h-7 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-emerald-600"></div>
+                        </label>
+                    </div>
+
+                    <!-- Auto GPS Location -->
+                    <div>
+                        <div class="flex gap-2">
+                            <div class="relative flex-1">
+                                <input type="text" id="input-location" placeholder="สาขา / พิกัดปั๊ม (ไม่บังคับ)"
+                                    class="w-full bg-slate-50 border-2 border-slate-200 rounded-2xl pl-10 pr-3 py-3 text-sm font-medium text-slate-700 focus:outline-none focus:border-blue-600">
+                                <svg class="w-5 h-5 text-blue-500 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
+                                </svg>
+                            </div>
+                            <button type="button" onclick="detectStationGPS()" id="btn-gps"
+                                class="px-3.5 py-3 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-2xl text-sm font-bold flex items-center gap-1.5 shrink-0 transition active:scale-95">
+                                <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                </svg>
+                                <span>ดึงพิกัด</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 5. ช่อง Note เพิ่มเติม -->
+                    <div class="relative">
+                        <input type="text" id="input-note" placeholder="หมายเหตุเพิ่มเติม (ถ้ามี) เช่น วิ่งต่างจังหวัด"
+                            class="w-full bg-slate-50 border-2 border-slate-200 rounded-2xl pl-10 pr-3 py-3 text-sm font-medium text-slate-700 focus:outline-none focus:border-blue-600">
+                        <svg class="w-5 h-5 text-amber-500 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                        </svg>
+                    </div>
+                </div>
+
+                <!-- Submit Button -->
+                <button type="submit" class="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98] text-white font-bold text-lg py-4 rounded-2xl shadow-lg shadow-blue-600/25 transition flex items-center justify-center gap-2">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.8" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+                    </svg>
+                    <span>บันทึกการเติมน้ำมัน</span>
+                </button>
+            </form>
+        </main>
+
+        <!-- ========================================== -->
+        <!-- TAB 2: สรุปผล (ANALYTICS & HISTORY)        -->
+        <!-- ========================================== -->
+        <main id="tab-stats" class="hidden flex-1 px-4 pt-4 space-y-4">
+            
+            <!-- Filters: Car & Date Range -->
+            <div class="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm space-y-3">
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 mb-1">เลือกรถ</label>
+                        <select id="stats-car-filter" onchange="renderStats()" class="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-3 py-2.5 text-sm font-bold text-slate-800 focus:outline-none focus:border-blue-600">
+                            <option value="all">รถทุกคันรวมกัน</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 mb-1">ช่วงเวลา</label>
+                        <select id="stats-period-filter" onchange="handlePeriodChange()" class="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-3 py-2.5 text-sm font-bold text-slate-800 focus:outline-none focus:border-blue-600">
+                            <option value="this_month">เดือนนี้</option>
+                            <option value="3_months" selected>3 เดือนล่าสุด</option>
+                            <option value="this_year">ปีนี้</option>
+                            <option value="custom">กำหนดวันที่เอง...</option>
+                        </select>
+                    </div>
+                </div>
+                <!-- Custom Date Range Inputs (Hidden by default) -->
+                <div id="custom-date-range" class="hidden grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 mb-1">ตั้งแต่วันที่</label>
+                        <input type="date" id="stats-date-start" onchange="renderStats()" class="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-2.5 py-2 text-sm font-bold font-num">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 mb-1">ถึงวันที่</label>
+                        <input type="date" id="stats-date-end" onchange="renderStats()" class="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-2.5 py-2 text-sm font-bold font-num">
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3 Key Metrics Cards (ปรับให้ตัวเลขใหญ่ ชัดเจน สีสันสดใสแยกตามประเภทข้อมูล) -->
+            <div class="grid grid-cols-2 gap-3">
+                <!-- Total Cost (Full width on top - Blue/Indigo Gradient) -->
+                <div class="col-span-2 bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-800 text-white rounded-3xl p-5 shadow-lg shadow-blue-900/15 relative overflow-hidden">
+                    <div class="relative z-10 flex justify-between items-end">
+                        <div>
+                            <p class="text-sm text-blue-100 font-semibold">ค่าน้ำมันรวมในช่วงเวลาที่เลือก</p>
+                            <div class="flex items-baseline gap-2 mt-1">
+                                <span id="stat-total-cost" class="text-4xl font-extrabold font-num tracking-tight">0</span>
+                                <span class="text-base text-blue-200 font-bold">บาท</span>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <span id="stat-total-liters" class="text-sm font-bold font-num bg-white/20 backdrop-blur-xs px-3 py-1.5 rounded-xl text-white border border-white/20">0.0 ลิตร</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Average Consumption (km/L - Emerald Theme) -->
+                <div class="bg-gradient-to-br from-emerald-50 to-teal-50/70 rounded-3xl p-4 border-2 border-emerald-200/80 shadow-sm">
+                    <p class="text-xs text-emerald-800 font-bold">อัตราสิ้นเปลืองเฉลี่ย</p>
+                    <div class="flex items-baseline gap-1.5 mt-1.5">
+                        <span id="stat-avg-kml" class="text-3xl font-extrabold font-num text-emerald-700">-</span>
+                        <span class="text-xs text-emerald-700 font-bold">กม./ลิตร</span>
+                    </div>
+                    <p class="text-xs text-emerald-600/80 font-medium mt-1">คำนวณจากรอบเต็มถัง</p>
+                </div>
+
+                <!-- Total Distance & Cost/km (Amber/Orange Theme) -->
+                <div class="bg-gradient-to-br from-amber-50 to-orange-50/70 rounded-3xl p-4 border-2 border-amber-200/80 shadow-sm">
+                    <p class="text-xs text-amber-800 font-bold">ระยะทางที่วิ่งได้</p>
+                    <div class="flex items-baseline gap-1.5 mt-1.5">
+                        <span id="stat-total-dist" class="text-3xl font-extrabold font-num text-amber-700">0</span>
+                        <span class="text-xs text-amber-700 font-bold">กม.</span>
+                    </div>
+                    <p id="stat-cost-per-km" class="text-xs text-amber-700 font-bold mt-1">เฉลี่ย 0.00 บาท/กม.</p>
+                </div>
+            </div>
+
+            <!-- Consumption Trend Chart -->
+            <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-sm">
+                <div class="flex items-center justify-between mb-3">
+                    <div>
+                        <h3 class="text-base font-bold text-slate-800">แนวโน้มอัตราสิ้นเปลือง</h3>
+                        <p class="text-xs text-slate-500">หน่วย: กิโลเมตร / ลิตร (กม./ล.)</p>
+                    </div>
+                    <span class="text-xs bg-emerald-100 text-emerald-800 font-bold px-2.5 py-1 rounded-xl">Full-to-Full</span>
+                </div>
+                <div class="h-48 w-full">
+                    <canvas id="consumptionChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Fuel History List -->
+            <div>
+                <div class="flex items-center justify-between mb-2.5 px-1">
+                    <h3 class="text-base font-bold text-slate-800">ประวัติการเติมน้ำมัน</h3>
+                    <span id="history-count" class="text-xs font-bold text-slate-500 bg-slate-200/80 px-2.5 py-0.5 rounded-lg">0 รายการ</span>
+                </div>
+                <div id="fuel-history-list" class="space-y-3">
+                    <!-- History items rendered via JS -->
+                </div>
+            </div>
+        </main>
+
+        <!-- ========================================== -->
+        <!-- TAB 3: ดูแลรถ (MY GARAGE & MAINTENANCE)    -->
+        <!-- ========================================== -->
+        <main id="tab-care" class="hidden flex-1 px-4 pt-4 space-y-5">
+            
+            <!-- Car Selector & Add Car Button -->
+            <div class="flex items-center justify-between gap-2">
+                <div id="care-car-selector" class="flex gap-2 overflow-x-auto no-scrollbar flex-1">
+                    <!-- Car pills -->
+                </div>
+                <button onclick="openModal('modal-add-car')" class="shrink-0 bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold px-3.5 py-2.5 rounded-2xl shadow-sm active:scale-95 transition">
+                    + เพิ่มรถ
+                </button>
+            </div>
+
+            <!-- Selected Car Specs Card -->
+            <div id="care-car-card" class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm space-y-3.5">
+                <!-- Rendered via JS -->
+            </div>
+
+            <!-- Section 1: เช็กระยะ & ซ่อมบำรุง (Maintenance Tracker) -->
+            <div class="space-y-3">
+                <div class="flex items-center justify-between px-1">
+                    <div>
+                        <h3 class="text-base font-bold text-slate-800">เช็กระยะ & ซ่อมบำรุง</h3>
+                        <p class="text-xs text-slate-500">คำนวณอัตโนมัติจากเลขไมล์เติมน้ำมันล่าสุด</p>
+                    </div>
+                    <button onclick="openMaintenanceModal()" class="text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 rounded-xl shadow-xs transition">
+                        + บันทึกซ่อม
+                    </button>
+                </div>
+
+                <div id="maintenance-list" class="space-y-3">
+                    <!-- Maintenance Progress Cards rendered via JS -->
+                </div>
+
+                <!-- Service History Accordion/List -->
+                <div class="pt-1">
+                    <h4 class="text-sm font-bold text-slate-700 mb-2 px-1">ประวัติการเข้าศูนย์ / ซ่อมล่าสุด</h4>
+                    <div id="service-history-list" class="space-y-2.5">
+                        <!-- Service logs rendered via JS -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section 2: เอกสารและวันหมดอายุ (Documents & Renewals) -->
+            <div class="space-y-3 pt-3 border-t border-slate-200">
+                <div class="flex items-center justify-between px-1">
+                    <div>
+                        <h3 class="text-base font-bold text-slate-800">ภาษี พ.ร.บ. และประกันภัย</h3>
+                        <p class="text-xs text-slate-500">แตะที่รายการเพื่ออัปเดตวันหมดอายุใหม่</p>
+                    </div>
+                    <button type="button" onclick="openAddDocumentModal()" class="text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 rounded-xl shadow-xs transition">
+                        + เพิ่มรายการ
+                    </button>
+                </div>
+                <div id="documents-list" class="space-y-2.5">
+                    <!-- Document cards rendered via JS -->
+                </div>
+            </div>
+
+        </main>
+
+        <!-- ========================================== -->
+        <!-- BOTTOM NAVIGATION BAR (3 TABS)             -->
+        <!-- ========================================== -->
+        <nav class="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white/95 backdrop-blur-md border-t border-slate-200 px-5 py-2.5 flex justify-between items-center z-40 shadow-[0_-4px_20px_rgba(0,0,0,0.04)]">
+            <button onclick="switchTab('fuel')" id="nav-fuel" class="nav-btn flex flex-col items-center justify-center py-1.5 px-4 rounded-2xl bg-blue-50 text-blue-700 transition">
+                <svg class="w-6 h-6 mb-0.5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
+                </svg>
+                <span class="text-xs font-bold">เติมน้ำมัน</span>
+            </button>
+
+            <button onclick="switchTab('stats')" id="nav-stats" class="nav-btn flex flex-col items-center justify-center py-1.5 px-4 rounded-2xl text-slate-500 hover:text-slate-700 transition">
+                <svg class="w-6 h-6 mb-0.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+                </svg>
+                <span class="text-xs font-bold">สรุปผล</span>
+            </button>
+
+            <button onclick="switchTab('care')" id="nav-care" class="nav-btn relative flex flex-col items-center justify-center py-1.5 px-4 rounded-2xl text-slate-500 hover:text-slate-700 transition">
+                <span id="nav-care-badge" class="hidden absolute top-1.5 right-3.5 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-white"></span>
+                <svg class="w-6 h-6 mb-0.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                </svg>
+                <span class="text-xs font-bold">ดูแลรถ</span>
+            </button>
+        </nav>
+
+        <!-- ========================================== -->
+        <!-- TOAST NOTIFICATION                         -->
+        <!-- ========================================== -->
+        <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300 transform -translate-y-2">
+            <div class="bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-sm font-bold">
+                <span class="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs">✓</span>
+                <span id="toast-message">บันทึกสำเร็จ!</span>
+            </div>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- MODALS (ADD CAR / MAINTENANCE / DOCS)      -->
+        <!-- ========================================== -->
+        
+        <!-- Modal 1: Add New Car -->
+        <div id="modal-add-car" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
+            <div class="bg-white w-full max-w-md rounded-3xl p-5 space-y-4 shadow-2xl">
+                <div class="flex justify-between items-center">
+                    <h3 class="text-base font-bold text-slate-900">เพิ่มรถคันใหม่</h3>
+                    <button onclick="closeModal('modal-add-car')" class="text-slate-400 hover:text-slate-600 p-1">✕</button>
+                </div>
+                <form onsubmit="handleAddCar(event)" class="space-y-3">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-600 mb-1">ชื่อเรียกรถ / รุ่นรถ</label>
+                        <input type="text" id="new-car-name" required placeholder="เช่น Mazda 2, Civic FE" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm">
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">ทะเบียนรถ</label>
+                            <input type="text" id="new-car-plate" required placeholder="เช่น 1กข 9999" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">เลขไมล์ปัจจุบัน (กม.)</label>
+                            <input type="number" id="new-car-odo" required placeholder="0" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-num">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">น้ำมันหลักที่ใช้</label>
+                            <select id="new-car-fuel" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm">
+                                <option value="แก๊สโซฮอล์ 95">แก๊สโซฮอล์ 95</option>
+                                <option value="E20">แก๊สโซฮอล์ E20</option>
+                                <option value="ดีเซล B7">ดีเซล B7</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">ความจุถัง (ลิตร)</label>
+                            <input type="number" id="new-car-tank" value="45" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-num">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-600 mb-1">ค่าลมยางมาตรฐาน (หน้า / หลัง PSI)</label>
+                        <input type="text" id="new-car-tire" value="32 / 30 PSI" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm">
+                    </div>
+                    <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl mt-2">บันทึกรถคันใหม่</button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Modal 2: Log Maintenance -->
+        <div id="modal-maintenance" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
+            <div class="bg-white w-full max-w-md rounded-3xl p-5 space-y-4 shadow-2xl">
+                <div class="flex justify-between items-center">
+                    <h3 class="text-base font-bold text-slate-900">บันทึกการซ่อม / เช็กระยะ</h3>
+                    <button onclick="closeModal('modal-maintenance')" class="text-slate-400 hover:text-slate-600 p-1">✕</button>
+                </div>
+                <form onsubmit="handleAddMaintenance(event)" class="space-y-3">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-600 mb-1">รายการที่ทำ</label>
+                        <select id="maint-item-select" onchange="toggleCustomMaintInput()" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium">
+                            <option value="ถ่ายน้ำมันเครื่อง & ไส้กรอง">ถ่ายน้ำมันเครื่อง & ไส้กรอง</option>
+                            <option value="สลับยาง & ถ่วงล้อ">สลับยาง & ถ่วงล้อ</option>
+                            <option value="เปลี่ยนไส้กรองแอร์ / กรองอากาศ">เปลี่ยนไส้กรองแอร์ / กรองอากาศ</option>
+                            <option value="เปลี่ยนผ้าเบรก / น้ำมันเบรก">เปลี่ยนผ้าเบรก / น้ำมันเบรก</option>
+                            <option value="เปลี่ยนแบตเตอรี่">เปลี่ยนแบตเตอรี่</option>
+                            <option value="custom">อื่นๆ (ระบุเอง)...</option>
+                        </select>
+                        <input type="text" id="maint-item-custom" placeholder="ระบุรายการซ่อม..." class="hidden w-full mt-2 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm">
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">เลขไมล์ตอนซ่อม (กม.)</label>
+                            <input type="number" id="maint-odo" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-num">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">เตือนรอบถัดไปอีก (กม.)</label>
+                            <input type="number" id="maint-interval" value="10000" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-num">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">ค่าใช้จ่าย (บาท)</label>
+                            <input type="number" id="maint-cost" required placeholder="0" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-num">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">ศูนย์บริการ / อู่</label>
+                            <input type="text" id="maint-shop" placeholder="เช่น ศูนย์ฮอนด้า" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm">
+                        </div>
+                    </div>
+                    <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 rounded-xl mt-2">บันทึกประวัติซ่อม</button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Modal 3: Update Document Expiry -->
+        <div id="modal-document" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
+            <div class="bg-white w-full max-w-md rounded-3xl p-5 space-y-4 shadow-2xl">
+                <div class="flex justify-between items-center">
+                    <h3 id="doc-modal-title" class="text-base font-bold text-slate-900">อัปเดตวันหมดอายุ</h3>
+                    <button onclick="closeModal('modal-document')" class="text-slate-400 hover:text-slate-600 p-1">✕</button>
+                </div>
+                <form onsubmit="handleUpdateDocument(event)" class="space-y-3">
+                    <input type="hidden" id="doc-modal-key">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-600 mb-1">วันหมดอายุใหม่</label>
+                        <input type="date" id="doc-modal-date" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-num">
+                    </div>
+                    <div id="doc-modal-extra-fields">
+                        <label class="block text-xs font-medium text-slate-600 mb-1">รายละเอียดเพิ่มเติม (บริษัทประกัน / เลขกรมธรรม์)</label>
+                        <input type="text" id="doc-modal-note" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm">
+                    </div>
+                    <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl mt-2">บันทึกวันหมดอายุ</button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Modal 4: Add Custom Fuel Type or Brand -->
+        <div id="modal-custom-option" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
+            <div class="bg-white w-full max-w-md rounded-3xl p-5 space-y-4 shadow-2xl">
+                <div class="flex justify-between items-center">
+                    <h3 id="custom-opt-title" class="text-base font-bold text-slate-900">เพิ่มรายการใหม่</h3>
+                    <button onclick="cancelCustomOptionModal()" class="text-slate-400 hover:text-slate-600 p-1">✕</button>
+                </div>
+                <form onsubmit="handleSaveCustomOption(event)" class="space-y-3">
+                    <input type="hidden" id="custom-opt-type">
+                    <div>
+                        <label id="custom-opt-label" class="block text-xs font-medium text-slate-600 mb-1">ชื่อรายการ</label>
+                        <input type="text" id="custom-opt-name" required placeholder="" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm">
+                    </div>
+                    <div id="custom-opt-price-group" class="hidden">
+                        <label class="block text-xs font-medium text-slate-600 mb-1">ราคาน้ำมันอ้างอิง (บาท/ลิตร - ไม่บังคับ)</label>
+                        <input type="number" step="0.01" id="custom-opt-price" placeholder="เช่น 42.50" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-num">
+                    </div>
+                    <div class="flex gap-2 pt-1">
+                        <button type="button" onclick="cancelCustomOptionModal()" class="flex-1 bg-slate-100 text-slate-700 font-bold py-3 rounded-xl">ยกเลิก</button>
+                        <button type="submit" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl">เพิ่มรายการ</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Modal 5: Manage Cars (Edit / Delete) -->
+        <div id="modal-manage-cars" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
+            <div class="bg-white w-full max-w-md rounded-3xl p-5 space-y-4 shadow-2xl max-h-[88vh] overflow-y-auto">
+                <div class="flex justify-between items-center">
+                    <h3 class="text-base font-bold text-slate-900">จัดการรถในระบบ</h3>
+                    <button type="button" onclick="closeModal('modal-manage-cars')" class="text-slate-400 hover:text-slate-600 p-1">✕</button>
+                </div>
+
+                <div id="manage-cars-list" class="space-y-2.5">
+                    <!-- Rendered dynamically -->
+                </div>
+
+                <form id="edit-car-form" onsubmit="handleSaveCarEdit(event)" class="hidden pt-3 border-t border-slate-200 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h4 class="text-sm font-bold text-blue-700">แก้ไขข้อมูลรถ</h4>
+                        <button type="button" onclick="cancelCarEdit()" class="text-xs font-semibold text-slate-500 hover:text-slate-700">ยกเลิกแก้ไข</button>
+                    </div>
+                    <input type="hidden" id="edit-car-id">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-600 mb-1">ชื่อเรียกรถ / รุ่นรถ</label>
+                        <input type="text" id="edit-car-name" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm">
+                    </div>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">ทะเบียนรถ</label>
+                            <input type="text" id="edit-car-plate" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">เลขไมล์ปัจจุบัน (กม.)</label>
+                            <input type="number" id="edit-car-odo" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm font-num">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">ความจุถัง (ลิตร)</label>
+                            <input type="number" id="edit-car-tank" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm font-num">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">ลมยางมาตรฐาน</label>
+                            <input type="text" id="edit-car-tire" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm">
+                        </div>
+                    </div>
+                    <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl text-sm">บันทึกการแก้ไขรถ</button>
+                </form>
+
+                <button type="button" onclick="closeModal('modal-manage-cars'); openModal('modal-add-car');" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-3 rounded-xl text-sm transition">
+                    + เพิ่มรถคันใหม่
+                </button>
+            </div>
+        </div>
+
+        <!-- Modal 6: Add New Document Item -->
+        <div id="modal-add-document" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
+            <div class="bg-white w-full max-w-md rounded-3xl p-5 space-y-4 shadow-2xl">
+                <div class="flex justify-between items-center">
+                    <h3 class="text-base font-bold text-slate-900">เพิ่มรายการภาษี / พ.ร.บ. / ประกันภัย</h3>
+                    <button type="button" onclick="closeModal('modal-add-document')" class="text-slate-400 hover:text-slate-600 p-1">✕</button>
+                </div>
+                <form onsubmit="handleAddDocument(event)" class="space-y-3">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-600 mb-1">ชื่อรายการ</label>
+                        <input type="text" id="new-doc-label" required placeholder="เช่น พ.ร.บ. รถยนต์, ประกันชั้น 2+, ภาษีรถยนต์" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-600 mb-1">วันหมดอายุ</label>
+                        <input type="date" id="new-doc-expiry" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-num">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-600 mb-1">รายละเอียดเพิ่มเติม (ไม่บังคับ)</label>
+                        <input type="text" id="new-doc-note" placeholder="เช่น บริษัทประกัน / เลขกรมธรรม์" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm">
+                    </div>
+                    <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 rounded-xl mt-2">บันทึกรายการเอกสาร</button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Modal 7: Settings & Reset Demo Data -->
+        <div id="modal-settings" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
+            <div class="bg-white w-full max-w-md rounded-3xl p-5 space-y-4 shadow-2xl">
+                <div class="flex justify-between items-center">
+                    <h3 class="text-base font-bold text-slate-900">⚙️ ตั้งค่าและจัดการข้อมูล</h3>
+                    <button type="button" onclick="closeModal('modal-settings')" class="text-slate-400 hover:text-slate-600 p-1">✕</button>
+                </div>
+
+                <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-4 space-y-2">
+                    <label for="settings-gas-url" class="block text-sm font-bold text-slate-900">URL ของ Google Apps Script (/exec)</label>
+                    <p class="text-xs text-slate-600 leading-relaxed">
+                        ใช้สำหรับส่งและดึงข้อมูลการเติมน้ำมันผ่าน Google Sheets
+                    </p>
+                    <div class="flex gap-2 pt-1">
+                        <input type="url" id="settings-gas-url" placeholder="https://script.google.com/macros/s/.../exec" class="flex-1 bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-medium text-slate-800 focus:outline-none focus:border-blue-600">
+                        <button type="button" onclick="saveGasUrlFromSettings()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-3.5 py-2 rounded-xl text-xs shrink-0 transition">
+                            บันทึก URL
+                        </button>
+                    </div>
+                </div>
+
+                <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2.5">
+                    <div class="text-sm font-bold text-amber-950">เริ่มใช้งานจริงแบบล้างข้อมูลตัวอย่าง</div>
+                    <p class="text-xs text-amber-800 leading-relaxed">
+                        ล้างประวัติการเติมน้ำมัน ประวัติซ่อม และข้อมูลรถตัวอย่าง เพื่อเริ่มกรอกข้อมูลจริงของตัวเองได้ทันที
+                    </p>
+                    <div class="flex flex-col sm:flex-row gap-2 pt-1">
+                        <button type="button" onclick="clearSampleDataStartFresh()" class="flex-1 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2.5 px-3 rounded-xl text-xs transition">
+                            ล้างข้อมูลตัวอย่าง (เริ่มใช้จริง)
+                        </button>
+                        <button type="button" onclick="resetDemoData()" class="flex-1 bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold py-2.5 px-3 rounded-xl text-xs transition">
+                            คืนค่าข้อมูลตัวอย่างเดิม
+                        </button>
+                    </div>
+                </div>
+
+                <button type="button" onclick="closeModal('modal-settings')" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-3 rounded-xl text-sm transition">
+                    ปิดหน้าต่าง
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ========================================== -->
+    <!-- JAVASCRIPT LOGIC & STATE MANAGEMENT        -->
+    <!-- ========================================== -->
+    <script>
+        const STORAGE_KEY = 'carlog_app_state_v1';
+        const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbwLA7R-8ACB1soFvkWd3J6zmIOfdWVgD_GaF9mPReeAQJM1exkeeC-qj9xF33upAEq2/exec';
+        const TODAY_STR = new Date().toISOString().split('T')[0];
+
+        const DEFAULT_FUEL_TYPES = [
+            'แก๊สโซฮอล์ 95',
+            'แก๊สโซฮอล์ 91',
+            'แก๊สโซฮอล์ E20',
+            'ดีเซล B7',
+            'ดีเซลพรีเมียม'
+        ];
+
+        const DEFAULT_FUEL_PRICES = {
+            'แก๊สโซฮอล์ 95': 36.85,
+            'แก๊สโซฮอล์ 91': 35.48,
+            'แก๊สโซฮอล์ E20': 34.74,
+            'ดีเซล B7': 32.94,
+            'ดีเซลพรีเมียม': 43.94
+        };
+
+        const DEFAULT_BRANDS = [
+            'PTT Station',
+            'Bangchak',
+            'Shell',
+            'PT',
+            'Caltex',
+            'อื่นๆ'
+        ];
+
+        function createInitialState() {
+            const cityId = 'car-city-demo';
+            const fortId = 'car-fortuner-demo';
+
+            return {
+                gasUrl: DEFAULT_GAS_URL,
+                isSyncing: false,
+                cars: [
+                    {
+                        id: cityId,
+                        name: 'Honda City Turbo',
+                        plate: 'กข 1234 กทม.',
+                        odometer: 45680,
+                        defaultFuel: 'แก๊สโซฮอล์ 95',
+                        defaultBrand: 'PTT Station',
+                        tankCapacity: 40,
+                        tirePressure: '32 / 30 PSI',
+                        documents: {
+                            tax: {
+                                label: 'ต่อภาษีประจำปี & พ.ร.บ.',
+                                expiry: '2027-01-20',
+                                note: 'กรมการขนส่งทางบก'
+                            },
+                            insurance: {
+                                label: 'ประกันภัยชั้น 1',
+                                expiry: '2027-04-10',
+                                note: 'วิริยะประกันภัย'
+                            }
+                        }
+                    },
+                    {
+                        id: fortId,
+                        name: 'Toyota Fortuner',
+                        plate: 'ฆง 9876 กทม.',
+                        odometer: 88240,
+                        defaultFuel: 'ดีเซล B7',
+                        defaultBrand: 'Bangchak',
+                        tankCapacity: 80,
+                        tirePressure: '33 / 35 PSI',
+                        documents: {
+                            tax: {
+                                label: 'ต่อภาษีประจำปี & พ.ร.บ.',
+                                expiry: '2026-12-19',
+                                note: 'ใกล้ครบกำหนดต่อภาษี'
+                            }
+                        }
+                    }
+                ],
+                selectedCarId: cityId,
+                customFuelTypes: [...DEFAULT_FUEL_TYPES],
+                customFuelPrices: { ...DEFAULT_FUEL_PRICES },
+                customBrands: [...DEFAULT_BRANDS],
+                fuelLogs: [
+                    {
+                        id: 'log-1',
+                        carId: cityId,
+                        date: '2026-11-18',
+                        odometer: 44820,
+                        amount: 1000,
+                        pricePerLiter: 36.85,
+                        liters: 27.14,
+                        fuelType: 'แก๊สโซฮอล์ 95',
+                        brand: 'PTT Station',
+                        fullTank: true,
+                        location: 'สาขาดอนเมือง วิภาวดี',
+                        note: 'เติมเต็มถังก่อนเดินทาง',
+                        syncStatus: 'synced'
+                    },
+                    {
+                        id: 'log-2',
+                        carId: cityId,
+                        date: '2026-11-29',
+                        odometer: 45260,
+                        amount: 800,
+                        pricePerLiter: 36.85,
+                        liters: 21.71,
+                        fuelType: 'แก๊สโซฮอล์ 95',
+                        brand: 'Bangchak',
+                        fullTank: true,
+                        location: 'สาขาแจ้งวัฒนะ',
+                        note: 'รถติดช่วงเย็น',
+                        syncStatus: 'synced'
+                    },
+                    {
+                        id: 'log-3',
+                        carId: cityId,
+                        date: '2026-12-07',
+                        odometer: 45680,
+                        amount: 900,
+                        pricePerLiter: 36.85,
+                        liters: 24.42,
+                        fuelType: 'แก๊สโซฮอล์ 95',
+                        brand: 'Shell',
+                        fullTank: true,
+                        location: 'สาขารังสิต-นครนายก',
+                        note: '',
+                        syncStatus: 'synced'
+                    },
+                    {
+                        id: 'log-4',
+                        carId: fortId,
+                        date: '2026-12-05',
+                        odometer: 88240,
+                        amount: 1500,
+                        pricePerLiter: 32.94,
+                        liters: 45.54,
+                        fuelType: 'ดีเซล B7',
+                        brand: 'Bangchak',
+                        fullTank: true,
+                        location: 'มอเตอร์เวย์ขาออก',
+                        note: 'ทริปต่างจังหวัด',
+                        syncStatus: 'synced'
+                    }
+                ],
+                maintenanceTrackers: [
+                    {
+                        id: 'maint-1',
+                        carId: cityId,
+                        item: 'ถ่ายน้ำมันเครื่อง & ไส้กรอง',
+                        lastOdo: 36000,
+                        intervalKm: 10000,
+                        nextOdo: 46000
+                    },
+                    {
+                        id: 'maint-2',
+                        carId: fortId,
+                        item: 'เช็กระยะ & สลับยาง',
+                        lastOdo: 82000,
+                        intervalKm: 10000,
+                        nextOdo: 92000
+                    }
+                ],
+                serviceHistory: [
+                    {
+                        id: 'srv-1',
+                        carId: cityId,
+                        item: 'ถ่ายน้ำมันเครื่อง & ไส้กรอง',
+                        date: '2026-09-12',
+                        odometer: 36000,
+                        cost: 2450,
+                        shop: 'ศูนย์ Honda แจ้งวัฒนะ'
+                    },
+                    {
+                        id: 'srv-2',
+                        carId: fortId,
+                        item: 'สลับยาง & ถ่วงล้อ',
+                        date: '2026-10-25',
+                        odometer: 82000,
+                        cost: 600,
+                        shop: 'Cockpit สาขาใกล้บ้าน'
+                    }
+                ]
+            };
+        }
+
+        let appState = null;
+        let activeTab = 'fuel';
+        let lastValidFuelType = DEFAULT_FUEL_TYPES[0];
+        let lastValidBrand = DEFAULT_BRANDS[0];
+        let consumptionChartInstance = null;
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return createInitialState();
+                const parsed = JSON.parse(raw);
+                const fallback = createInitialState();
+                return {
+                    ...fallback,
+                    ...parsed,
+                    gasUrl: typeof parsed.gasUrl === 'string' && parsed.gasUrl.trim() ? parsed.gasUrl.trim() : DEFAULT_GAS_URL,
+                    isSyncing: false,
+                    cars: Array.isArray(parsed.cars) && parsed.cars.length > 0 ? parsed.cars : fallback.cars,
+                    customFuelTypes: Array.isArray(parsed.customFuelTypes) && parsed.customFuelTypes.length > 0 ? parsed.customFuelTypes : fallback.customFuelTypes,
+                    customFuelPrices: parsed.customFuelPrices && typeof parsed.customFuelPrices === 'object' ? parsed.customFuelPrices : fallback.customFuelPrices,
+                    customBrands: Array.isArray(parsed.customBrands) && parsed.customBrands.length > 0 ? parsed.customBrands : fallback.customBrands,
+                    fuelLogs: Array.isArray(parsed.fuelLogs) ? parsed.fuelLogs : [],
+                    maintenanceTrackers: Array.isArray(parsed.maintenanceTrackers) ? parsed.maintenanceTrackers : [],
+                    serviceHistory: Array.isArray(parsed.serviceHistory) ? parsed.serviceHistory : []
+                };
+            } catch (err) {
+                console.error('Failed to load state:', err);
+                return createInitialState();
+            }
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+            } catch (err) {
+                console.error('Failed to save state:', err);
+            }
+        }
+
+        function resetDemoData() {
+            appState = createInitialState();
+            saveState();
+            closeModal('modal-settings');
+            renderFuelAndBrandOptions();
+            renderCarSelectors();
+            selectCar(appState.selectedCarId);
+            if (activeTab === 'stats') {
+                populateStatsCarFilter();
+                renderStats();
+            } else if (activeTab === 'care') {
+                renderCareTab();
+            }
+            checkSmartAlerts();
+            showToast('คืนค่าข้อมูลตัวอย่างเรียบร้อยแล้ว');
+        }
+
+        function clearSampleDataStartFresh() {
+            const firstBrand = appState.customBrands[0] || 'PTT Station';
+            const firstFuel = appState.customFuelTypes[0] || 'แก๊สโซฮอล์ 95';
+            const freshCarId = 'car-' + Date.now();
+
+            appState = {
+                cars: [
+                    {
+                        id: freshCarId,
+                        name: 'รถคันหลักของฉัน',
+                        plate: 'ยังไม่ระบุทะเบียน',
+                        odometer: 0,
+                        defaultFuel: firstFuel,
+                        defaultBrand: firstBrand,
+                        tankCapacity: 45,
+                        tirePressure: '32 / 30 PSI',
+                        documents: {}
+                    }
+                ],
+                selectedCarId: freshCarId,
+                customFuelTypes: [...appState.customFuelTypes],
+                customFuelPrices: { ...appState.customFuelPrices },
+                customBrands: [...appState.customBrands],
+                fuelLogs: [],
+                maintenanceTrackers: [],
+                serviceHistory: []
+            };
+
+            saveState();
+            closeModal('modal-settings');
+            renderFuelAndBrandOptions();
+            renderCarSelectors();
+            selectCar(freshCarId);
+            populateStatsCarFilter();
+            checkSmartAlerts();
+            if (activeTab === 'stats') renderStats();
+            if (activeTab === 'care') renderCareTab();
+            showToast('ล้างข้อมูลตัวอย่างแล้ว พร้อมเริ่มใช้งานจริง');
+        }
+
+        function openSettingsModal() {
+            const urlInput = document.getElementById('settings-gas-url');
+            if (urlInput) {
+                urlInput.value = appState.gasUrl || DEFAULT_GAS_URL;
+            }
+            openModal('modal-settings');
+        }
+
+        function saveGasUrlFromSettings() {
+            const urlInput = document.getElementById('settings-gas-url');
+            const val = urlInput ? urlInput.value.trim() : '';
+            if (!val) {
+                showToast('กรุณากรอก URL ของ Google Apps Script');
+                return;
+            }
+            appState.gasUrl = val;
+            saveState();
+            showToast('บันทึก URL ของ Google Sheets แล้ว');
+        }
+
+        function updateSyncStatusUI() {
+            const btn = document.getElementById('btn-sync-sheets');
+            const iconEl = document.getElementById('sync-sheets-icon');
+            const labelEl = document.getElementById('sync-sheets-label');
+            if (!btn || !iconEl || !labelEl) return;
+
+            const pendingCount = appState.fuelLogs.filter(log => log.syncStatus !== 'synced').length;
+
+            if (appState.isSyncing) {
+                btn.className = 'text-xs font-bold text-slate-900 bg-amber-200 px-2.5 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1 animate-pulse';
+                iconEl.textContent = '⏳';
+                labelEl.textContent = 'กำลังซิงค์...';
+            } else if (pendingCount > 0) {
+                btn.className = 'text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 px-2.5 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1';
+                iconEl.textContent = '☁️';
+                labelEl.textContent = `ซิงค์ (${pendingCount})`;
+            } else {
+                btn.className = 'text-xs font-bold text-white bg-emerald-500/30 hover:bg-emerald-500/40 border border-emerald-300/40 px-2.5 py-1.5 rounded-xl transition flex items-center gap-1';
+                iconEl.textContent = '✓';
+                labelEl.textContent = 'ซิงค์แล้ว';
+            }
+        }
+
+        async function syncPendingFuelLogs() {
+            if (appState.isSyncing) return;
+            const gasUrl = (appState.gasUrl || '').trim();
+            if (!gasUrl) {
+                showToast('ยังไม่ได้ตั้งค่า URL Google Apps Script');
+                openSettingsModal();
+                return;
+            }
+
+            const pendingLogs = appState.fuelLogs.filter(log => log.syncStatus !== 'synced');
+            if (pendingLogs.length === 0) {
+                showToast('ข้อมูลการเติมน้ำมันซิงค์ครบถ้วนแล้ว');
+                updateSyncStatusUI();
+                return;
+            }
+
+            appState.isSyncing = true;
+            updateSyncStatusUI();
+
+            let syncedCount = 0;
+            for (const item of pendingLogs) {
+                try {
+                    const payload = {
+                        sheet: 'Fuel_Logs',
+                        row: {
+                            ...item,
+                            syncStatus: 'synced',
+                            syncedAt: new Date().toISOString()
+                        }
+                    };
+
+                    await fetch(gasUrl, {
+                        method: 'POST',
+                        mode: 'no-cors',
+                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    item.syncStatus = 'synced';
+                    syncedCount++;
+                } catch (err) {
+                    console.error('Sync item error:', err);
+                    item.syncStatus = 'pending';
+                }
+            }
+
+            saveState();
+            appState.isSyncing = false;
+            updateSyncStatusUI();
+            if (activeTab === 'stats') renderStats();
+
+            if (syncedCount > 0) {
+                showToast(`ซิงค์ขึ้น Google Sheets สำเร็จ ${syncedCount} รายการ`);
+            } else {
+                showToast('ซิงค์ไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่อหรือ URL');
+            }
+        }
+
+        async function pullFuelLogsFromSheets() {
+            const gasUrl = (appState.gasUrl || '').trim();
+            if (!gasUrl) {
+                showToast('ยังไม่ได้ตั้งค่า URL Google Apps Script');
+                openSettingsModal();
+                return;
+            }
+
+            const iconEl = document.getElementById('pull-sheets-icon');
+            if (iconEl) iconEl.textContent = '⏳';
+        function getBrandBadgeClass(brand) {
+            const map = {
+                'PTT Station': 'bg-blue-100 text-blue-800',
+                'Bangchak': 'bg-emerald-100 text-emerald-800',
+                'Shell': 'bg-amber-100 text-amber-900',
+                'PT': 'bg-sky-100 text-sky-900',
+                'Caltex': 'bg-rose-100 text-rose-800',
+                'อื่นๆ': 'bg-slate-100 text-slate-700'
+            };
+            return map[brand] || 'bg-indigo-100 text-indigo-800';
+        }
+
+        function renderCarSelectors() {
+            const fuelSelector = document.getElementById('fuel-car-selector');
+            const careSelector = document.getElementById('care-car-selector');
+
+            if (fuelSelector) {
+                fuelSelector.innerHTML = appState.cars.map(car => {
+                    const isSelected = car.id === appState.selectedCarId;
+                    return `
+                        <button type="button" onclick="selectCar('${car.id}')"
+                            class="shrink-0 px-4 py-2.5 rounded-2xl border-2 text-left transition active:scale-95 ${
+                                isSelected
+                                    ? 'bg-white border-blue-600 text-slate-900 shadow-sm'
+                                    : 'bg-white/70 border-slate-200 text-slate-600 hover:bg-white'
+                            }">
+                            <div class="text-sm font-bold leading-tight">${escapeHtml(car.name)}</div>
+                            <div class="text-xs font-num ${isSelected ? 'text-blue-600 font-bold' : 'text-slate-400'} mt-0.5">${escapeHtml(car.plate)}</div>
+                        </button>
+                    `;
+                }).join('');
+            }
+
+            if (careSelector) {
+                careSelector.innerHTML = appState.cars.map(car => {
+                    const isSelected = car.id === appState.selectedCarId;
+                    return `
+                        <button type="button" onclick="selectCar('${car.id}')"
+                            class="shrink-0 px-3.5 py-2 rounded-2xl border-2 text-xs font-bold transition active:scale-95 ${
+                                isSelected
+                                    ? 'bg-white border-blue-600 text-blue-700 shadow-xs'
+                                    : 'bg-slate-100 border-transparent text-slate-600 hover:bg-white'
+                            }">
+                            ${escapeHtml(car.name)}
+                        </button>
+                    `;
+                }).join('');
+            }
+        }
+
+        function selectCar(carId) {
+            const car = appState.cars.find(c => c.id === carId) || appState.cars[0];
+            if (!car) return;
+            appState.selectedCarId = car.id;
+            saveState();
+
+            renderCarSelectors();
+
+            const odoNum = Number(car.odometer || 0).toLocaleString('th-TH');
+            const badgeEl = document.getElementById('fuel-last-odo-badge');
+            const hintEl = document.getElementById('odo-hint');
+            const odoInput = document.getElementById('input-odometer');
+            const fuelSelect = document.getElementById('input-fuel-type');
+            const brandSelect = document.getElementById('input-brand');
+            const priceInput = document.getElementById('input-price');
+            const dateInput = document.getElementById('input-date');
+
+            if (badgeEl) badgeEl.textContent = `ไมล์ล่าสุด: ${odoNum} กม.`;
+            if (hintEl) hintEl.textContent = `ครั้งก่อน: ${odoNum}`;
+            if (odoInput) {
+                odoInput.placeholder = String(Number(car.odometer || 0) + 350);
+                odoInput.value = '';
+            }
+            if (dateInput && !dateInput.value) {
+                dateInput.value = TODAY_STR;
+            }
+            handleFuelDateChange();
+
+            if (fuelSelect && car.defaultFuel && appState.customFuelTypes.includes(car.defaultFuel)) {
+                fuelSelect.value = car.defaultFuel;
+                lastValidFuelType = car.defaultFuel;
+            }
+            if (brandSelect && car.defaultBrand && appState.customBrands.includes(car.defaultBrand)) {
+                brandSelect.value = car.defaultBrand;
+                lastValidBrand = car.defaultBrand;
+            }
+            if (priceInput) {
+                const activeFuel = fuelSelect ? fuelSelect.value : car.defaultFuel;
+                const refPrice = appState.customFuelPrices[activeFuel] || 35.85;
+                priceInput.value = Number(refPrice).toFixed(2);
+            }
+
+            const amountInput = document.getElementById('input-amount');
+            const litersInput = document.getElementById('input-liters');
+            const noteInput = document.getElementById('input-note');
+            if (amountInput) amountInput.value = '';
+            if (litersInput) litersInput.value = '';
+            if (noteInput) noteInput.value = '';
+
+            checkSmartAlerts();
+            if (activeTab === 'care') {
+                renderCareTab();
+            }
+        }
+
+        function checkSmartAlerts() {
+            const car = appState.cars.find(c => c.id === appState.selectedCarId) || appState.cars[0];
+            const container = document.getElementById('smart-alert-container');
+            const textEl = document.getElementById('smart-alert-text');
+            const navBadge = document.getElementById('nav-care-badge');
+
+            if (!car || !container || !textEl) return;
+
+            const alerts = [];
+            const carTrackers = appState.maintenanceTrackers.filter(m => m.carId === car.id);
+            carTrackers.forEach(m => {
+                const rem = Number(m.nextOdo || 0) - Number(car.odometer || 0);
+                if (rem <= 500) {
+                    alerts.push(
+                        rem <= 0
+                            ? `${car.name}: เลยกำหนด "${m.item}" มาแล้ว ${Math.abs(rem).toLocaleString('th-TH')} กม.`
+                            : `${car.name}: อีก ${rem.toLocaleString('th-TH')} กม. ครบกำหนด "${m.item}"`
+                    );
+                }
+            });
+
+            Object.values(car.documents || {}).forEach(doc => {
+                if (!doc || !doc.expiry) return;
+                const diffDays = Math.ceil((new Date(doc.expiry) - new Date(TODAY_STR)) / (1000 * 60 * 60 * 24));
+                if (diffDays <= 30) {
+                    alerts.push(
+                        diffDays < 0
+                            ? `${car.name}: "${doc.label}" เกินกำหนดมาแล้ว ${Math.abs(diffDays)} วัน`
+                            : `${car.name}: "${doc.label}" จะหมดอายุในอีก ${diffDays} วัน`
+                    );
+                }
+            });
+
+            if (navBadge) {
+                if (alerts.length > 0) navBadge.classList.remove('hidden');
+                else navBadge.classList.add('hidden');
+            }
+
+            if (alerts.length > 0) {
+                textEl.textContent = alerts[0];
+                container.classList.remove('hidden');
+            } else {
+                container.classList.add('hidden');
+            }
+        }
+
+        function switchTab(tabName) {
+            activeTab = tabName;
+            const sections = {
+                fuel: document.getElementById('tab-fuel'),
+                stats: document.getElementById('tab-stats'),
+                care: document.getElementById('tab-care')
+            };
+            const navBtns = {
+                fuel: document.getElementById('nav-fuel'),
+                stats: document.getElementById('nav-stats'),
+                care: document.getElementById('nav-care')
+            };
+
+            Object.keys(sections).forEach(key => {
+                if (!sections[key]) return;
+                if (key === tabName) {
+                    sections[key].classList.remove('hidden');
+                } else {
+                    sections[key].classList.add('hidden');
+                }
+            });
+
+            Object.keys(navBtns).forEach(key => {
+                if (!navBtns[key]) return;
+                if (key === tabName) {
+                    navBtns[key].className = 'nav-btn relative flex flex-col items-center justify-center py-1.5 px-4 rounded-2xl bg-blue-50 text-blue-700 transition';
+                } else {
+                    navBtns[key].className = 'nav-btn relative flex flex-col items-center justify-center py-1.5 px-4 rounded-2xl text-slate-500 hover:text-slate-700 transition';
+                }
+            });
+
+            if (tabName === 'stats') {
+                populateStatsCarFilter();
+                renderStats();
+            } else if (tabName === 'care') {
+                renderCareTab();
+            }
+        }
+
+        function openCarManagerModal() {
+            cancelCarEdit();
+            renderManageCarsList();
+            openModal('modal-manage-cars');
+        }
+
+        function renderManageCarsList() {
+            const listEl = document.getElementById('manage-cars-list');
+            if (!listEl) return;
+
+            listEl.innerHTML = appState.cars.map(car => `
+                <div class="flex items-center justify-between gap-2 p-3 rounded-2xl bg-slate-50 border border-slate-200">
+                    <div class="min-w-0">
+                        <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(car.name)}</div>
+                        <div class="text-xs text-slate-500 font-num">${escapeHtml(car.plate)} • ไมล์ ${Number(car.odometer || 0).toLocaleString('th-TH')} กม.</div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" onclick="startEditCar('${car.id}')" class="px-2.5 py-1.5 rounded-xl bg-blue-100 hover:bg-blue-200 text-blue-700 text-xs font-bold transition">
+                            แก้ไข
+                        </button>
+                        <button type="button" onclick="deleteCar('${car.id}')" class="px-2.5 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-bold transition">
+                            ลบ
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function startEditCar(carId) {
+            const car = appState.cars.find(c => c.id === carId);
+            if (!car) return;
+            document.getElementById('edit-car-id').value = car.id;
+            document.getElementById('edit-car-name').value = car.name;
+            document.getElementById('edit-car-plate').value = car.plate;
+            document.getElementById('edit-car-odo').value = car.odometer || 0;
+            document.getElementById('edit-car-tank').value = car.tankCapacity || 45;
+            document.getElementById('edit-car-tire').value = car.tirePressure || '32 / 30 PSI';
+            document.getElementById('edit-car-form').classList.remove('hidden');
+        }
+
+        function cancelCarEdit() {
+            const form = document.getElementById('edit-car-form');
+            if (form) {
+                form.reset();
+                form.classList.add('hidden');
+            }
+        }
+
+        function handleSaveCarEdit(e) {
+            e.preventDefault();
+            const carId = document.getElementById('edit-car-id').value;
+            const car = appState.cars.find(c => c.id === carId);
+            if (!car) return;
+
+            car.name = document.getElementById('edit-car-name').value.trim();
+            car.plate = document.getElementById('edit-car-plate').value.trim();
+            car.odometer = parseFloat(document.getElementById('edit-car-odo').value) || 0;
+            car.tankCapacity = parseFloat(document.getElementById('edit-car-tank').value) || 45;
+            car.tirePressure = document.getElementById('edit-car-tire').value.trim() || '32 / 30 PSI';
+
+            saveState();
+            renderManageCarsList();
+            cancelCarEdit();
+            renderCarSelectors();
+            selectCar(appState.selectedCarId);
+            populateStatsCarFilter();
+            if (activeTab === 'care') renderCareTab();
+            showToast('บันทึกการแก้ไขข้อมูลรถแล้ว');
+        }
+
+        function deleteCar(carId) {
+            if (appState.cars.length <= 1) {
+                showToast('ต้องมีรถในระบบอย่างน้อย 1 คันครับ');
+                return;
+            }
+            appState.cars = appState.cars.filter(c => c.id !== carId);
+            appState.fuelLogs = appState.fuelLogs.filter(l => l.carId !== carId);
+            appState.maintenanceTrackers = appState.maintenanceTrackers.filter(m => m.carId !== carId);
+            appState.serviceHistory = appState.serviceHistory.filter(s => s.carId !== carId);
+
+            if (appState.selectedCarId === carId) {
+                appState.selectedCarId = appState.cars[0].id;
+            }
+
+            saveState();
+            renderManageCarsList();
+            renderCarSelectors();
+            selectCar(appState.selectedCarId);
+            populateStatsCarFilter();
+            if (activeTab === 'stats') renderStats();
+            if (activeTab === 'care') renderCareTab();
+            showToast('ลบรถออกจากระบบแล้ว');
+        }
+
+        function openAddDocumentModal() {
+            document.getElementById('new-doc-label').value = '';
+            document.getElementById('new-doc-expiry').value = TODAY_STR;
+            document.getElementById('new-doc-note').value = '';
+            openModal('modal-add-document');
+        }
+
+        function handleAddDocument(e) {
+            e.preventDefault();
+            const car = appState.cars.find(c => c.id === appState.selectedCarId);
+            if (!car) return;
+
+            const label = document.getElementById('new-doc-label').value.trim();
+            const expiry = document.getElementById('new-doc-expiry').value;
+            const note = document.getElementById('new-doc-note').value.trim();
+            if (!label || !expiry) return;
+
+            if (!car.documents || typeof car.documents !== 'object') {
+                car.documents = {};
+            }
+
+            const key = 'doc_' + Date.now();
+            car.documents[key] = { label, expiry, note };
+
+            saveState();
+            closeModal('modal-add-document');
+            checkSmartAlerts();
+            renderCareTab();
+            showToast(`เพิ่มรายการ "${label}" แล้ว`);
+        }
+
+        function openModal(modalId) {
+            const modal = document.getElementById(modalId);
+            if (modal) modal.classList.remove('hidden');
+        }
+
+        function closeModal(modalId) {
+            const modal = document.getElementById(modalId);
+            if (modal) modal.classList.add('hidden');
+        }
+
+        function renderFuelAndBrandOptions() {
+            const fuelSelect = document.getElementById('input-fuel-type');
+            const brandSelect = document.getElementById('input-brand');
+            if (!fuelSelect || !brandSelect) return;
+
+            fuelSelect.innerHTML = [
+                ...appState.customFuelTypes.map(type => `<option value="${escapeHtml(type)}">${escapeHtml(type)}</option>`),
+                `<option value="__ADD_FUEL__">+ เพิ่มชนิดน้ำมัน...</option>`
+            ].join('');
+
+            brandSelect.innerHTML = [
+                ...appState.customBrands.map(brand => `<option value="${escapeHtml(brand)}">${escapeHtml(brand)}</option>`),
+                `<option value="__ADD_BRAND__">+ เพิ่มยี่ห้อปั๊ม...</option>`
+            ].join('');
+        }
+
+        function handleFuelTypeSelectChange() {
+            const fuelSelect = document.getElementById('input-fuel-type');
+            if (!fuelSelect) return;
+            if (fuelSelect.value === '__ADD_FUEL__') {
+                fuelSelect.value = lastValidFuelType;
+                openCustomOptionModal('fuel');
+                return;
+            }
+            lastValidFuelType = fuelSelect.value;
+            const price = appState.customFuelPrices[fuelSelect.value];
+            if (typeof price === 'number' && !Number.isNaN(price)) {
+                document.getElementById('input-price').value = price.toFixed(2);
+                autoCalcFuel('price');
+            }
+        }
+
+        function handleBrandSelectChange() {
+            const brandSelect = document.getElementById('input-brand');
+            if (!brandSelect) return;
+            if (brandSelect.value === '__ADD_BRAND__') {
+                brandSelect.value = lastValidBrand;
+                openCustomOptionModal('brand');
+                return;
+            }
+            lastValidBrand = brandSelect.value;
+        }
+
+        function openCustomOptionModal(type) {
+            document.getElementById('custom-opt-type').value = type;
+            const nameInput = document.getElementById('custom-opt-name');
+            const priceGroup = document.getElementById('custom-opt-price-group');
+            const priceInput = document.getElementById('custom-opt-price');
+            nameInput.value = '';
+            priceInput.value = '';
+
+            if (type === 'fuel') {
+                document.getElementById('custom-opt-title').textContent = 'เพิ่มชนิดน้ำมันใหม่';
+                document.getElementById('custom-opt-label').textContent = 'ชื่อชนิดน้ำมัน';
+                nameInput.placeholder = 'เช่น แก๊สโซฮอล์ 95 พรีเมียม หรือ EV';
+                priceGroup.classList.remove('hidden');
+            } else {
+                document.getElementById('custom-opt-title').textContent = 'เพิ่มยี่ห้อปั๊มใหม่';
+                document.getElementById('custom-opt-label').textContent = 'ชื่อยี่ห้อปั๊ม';
+                nameInput.placeholder = 'เช่น Susco หรือ ปั๊มชุมชน';
+                priceGroup.classList.add('hidden');
+            }
+            openModal('modal-custom-option');
+        }
+
+        function cancelCustomOptionModal() {
+            closeModal('modal-custom-option');
+        }
+
+        function handleSaveCustomOption(e) {
+            e.preventDefault();
+            const type = document.getElementById('custom-opt-type').value;
+            const name = document.getElementById('custom-opt-name').value.trim();
+            if (!name) return;
+
+            if (type === 'fuel') {
+                if (!appState.customFuelTypes.includes(name)) {
+                    appState.customFuelTypes.push(name);
+                }
+                const priceVal = parseFloat(document.getElementById('custom-opt-price').value);
+                if (!Number.isNaN(priceVal) && priceVal > 0) {
+                    appState.customFuelPrices[name] = priceVal;
+                } else if (!appState.customFuelPrices[name]) {
+                    appState.customFuelPrices[name] = 35.85;
+                }
+                saveState();
+                renderFuelAndBrandOptions();
+                document.getElementById('input-fuel-type').value = name;
+                lastValidFuelType = name;
+                document.getElementById('input-price').value = appState.customFuelPrices[name].toFixed(2);
+                autoCalcFuel('price');
+                showToast(`เพิ่มชนิดน้ำมัน "${name}" แล้ว`);
+            } else {
+                if (!appState.customBrands.includes(name)) {
+                    appState.customBrands.push(name);
+                }
+                saveState();
+                renderFuelAndBrandOptions();
+                document.getElementById('input-brand').value = name;
+                lastValidBrand = name;
+                showToast(`เพิ่มยี่ห้อปั๊ม "${name}" แล้ว`);
+            }
+            closeModal('modal-custom-option');
+        }
+
+        function handleFuelDateChange() {
+            const dateInput = document.getElementById('input-date');
+            const badge = document.getElementById('date-today-badge');
+            const btnToday = document.getElementById('btn-reset-today');
+            if (!dateInput || !badge || !btnToday) return;
+
+            if (dateInput.value === TODAY_STR) {
+                badge.classList.remove('hidden');
+                btnToday.classList.add('hidden');
+            } else {
+                badge.classList.add('hidden');
+                btnToday.classList.remove('hidden');
+            }
+        }
+
+        function resetFuelDateToToday() {
+            const dateInput = document.getElementById('input-date');
+            if (!dateInput) return;
+            dateInput.value = TODAY_STR;
+            handleFuelDateChange();
+        }
+
+        function setQuickAmount(amount) {
+            const amountInput = document.getElementById('input-amount');
+            if (!amountInput) return;
+            amountInput.value = amount;
+            autoCalcFuel('amount');
+        }
+
+        function autoCalcFuel(source) {
+            const amountEl = document.getElementById('input-amount');
+            const priceEl = document.getElementById('input-price');
+            const litersEl = document.getElementById('input-liters');
+
+            const amount = parseFloat(amountEl.value);
+            const price = parseFloat(priceEl.value);
+            const liters = parseFloat(litersEl.value);
+
+            if (source === 'amount' || source === 'price') {
+                if (!Number.isNaN(amount) && amount > 0 && !Number.isNaN(price) && price > 0) {
+                    litersEl.value = (amount / price).toFixed(2);
+                }
+            } else if (source === 'liters') {
+                if (!Number.isNaN(liters) && liters > 0 && !Number.isNaN(price) && price > 0) {
+                    amountEl.value = (liters * price).toFixed(0);
+                }
+            }
+        }
+
+        function detectStationGPS() {
+            const locInput = document.getElementById('input-location');
+            if (!locInput) return;
+            locInput.value = 'กำลังดึงพิกัด...';
+
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    (pos) => {
+                        locInput.value = `พิกัด ${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`;
+                        showToast('ดึงพิกัดเรียบร้อย');
+                    },
+                    () => {
+                        locInput.value = 'สาขาใกล้เคียง';
+                        showToast('ระบุจุดแวะใกล้เคียงแล้ว');
+                    },
+                    { timeout: 3000 }
+                );
+            } else {
+                locInput.value = 'สาขาใกล้เคียง';
+            }
+        }
+
+        function handleFuelSubmit(e) {
+            e.preventDefault();
+            const car = appState.cars.find(c => c.id === appState.selectedCarId);
+            if (!car) return;
+
+            const dateVal = document.getElementById('input-date').value || TODAY_STR;
+            const odoVal = parseFloat(document.getElementById('input-odometer').value);
+            const amountVal = parseFloat(document.getElementById('input-amount').value);
+            const priceVal = parseFloat(document.getElementById('input-price').value) || 35.85;
+            let litersVal = parseFloat(document.getElementById('input-liters').value);
+
+            if ((Number.isNaN(litersVal) || litersVal <= 0) && amountVal > 0 && priceVal > 0) {
+                litersVal = Number((amountVal / priceVal).toFixed(2));
+            }
+
+            const fuelType = document.getElementById('input-fuel-type').value;
+            const brand = document.getElementById('input-brand').value;
+            const fullTank = document.getElementById('input-full-tank').checked;
+            const location = document.getElementById('input-location').value.trim();
+            const note = document.getElementById('input-note').value.trim();
+
+            if (Number.isNaN(odoVal) || odoVal <= 0 || Number.isNaN(amountVal) || amountVal <= 0) {
+                showToast('กรุณากรอกเลขไมล์และยอดเงินให้ครบถ้วน');
+                return;
+            }
+
+            const newLog = {
+                id: 'log-' + Date.now(),
+                carId: car.id,
+                date: dateVal,
+                odometer: odoVal,
+                amount: Number(amountVal.toFixed(2)),
+                pricePerLiter: Number(priceVal.toFixed(2)),
+                liters: Number((litersVal || 0).toFixed(2)),
+                fuelType,
+                brand,
+                fullTank,
+                location,
+                note,
+                syncStatus: 'pending'
+            };
+
+            appState.fuelLogs.unshift(newLog);
+            if (odoVal > Number(car.odometer || 0)) {
+                car.odometer = odoVal;
+            }
+            car.defaultFuel = fuelType;
+            car.defaultBrand = brand;
+            appState.customFuelPrices[fuelType] = Number(priceVal.toFixed(2));
+
+            saveState();
+            renderCarSelectors();
+            selectCar(car.id);
+            updateSyncStatusUI();
+            checkSmartAlerts();
+            showToast('บันทึกการเติมน้ำมันลงเครื่องแล้ว (รอซิงค์)');
+        }
+
+        function handleAddCar(e) {
+            e.preventDefault();
+            const name = document.getElementById('new-car-name').value.trim();
+            const plate = document.getElementById('new-car-plate').value.trim();
+            const odo = parseFloat(document.getElementById('new-car-odo').value) || 0;
+            const fuel = document.getElementById('new-car-fuel').value;
+            const tank = parseFloat(document.getElementById('new-car-tank').value) || 45;
+            const tire = document.getElementById('new-car-tire').value.trim() || '32 / 30 PSI';
+
+            if (!name || !plate) return;
+
+            const newCar = {
+                id: 'car-' + Date.now(),
+                name,
+                plate,
+                odometer: odo,
+                defaultFuel: fuel,
+                defaultBrand: appState.customBrands[0] || 'PTT Station',
+                tankCapacity: tank,
+                tirePressure: tire,
+                documents: {
+                    tax: {
+                        label: 'ต่อภาษีประจำปี & พ.ร.บ.',
+                        expiry: '2027-12-10',
+                        note: 'บันทึกวันหมดอายุ'
+                    }
+                }
+            };
+
+            appState.cars.push(newCar);
+            appState.selectedCarId = newCar.id;
+            appState.maintenanceTrackers.push({
+                id: 'maint-' + Date.now(),
+                carId: newCar.id,
+                item: 'ถ่ายน้ำมันเครื่อง & ไส้กรอง',
+                lastOdo: odo,
+                intervalKm: 10000,
+                nextOdo: odo + 10000
+            });
+
+            saveState();
+            closeModal('modal-add-car');
+            renderCarSelectors();
+            selectCar(newCar.id);
+            populateStatsCarFilter();
+            showToast(`เพิ่มรถ "${name}" เรียบร้อยแล้ว`);
+        }
+
+        function openMaintenanceModal() {
+            const car = appState.cars.find(c => c.id === appState.selectedCarId);
+            if (!car) return;
+            document.getElementById('maint-item-select').value = 'ถ่ายน้ำมันเครื่อง & ไส้กรอง';
+            document.getElementById('maint-item-custom').value = '';
+            document.getElementById('maint-item-custom').classList.add('hidden');
+            document.getElementById('maint-odo').value = car.odometer || 0;
+            document.getElementById('maint-interval').value = 10000;
+            document.getElementById('maint-cost').value = '';
+            document.getElementById('maint-shop').value = '';
+            openModal('modal-maintenance');
+        }
+
+        function toggleCustomMaintInput() {
+            const sel = document.getElementById('maint-item-select');
+            const customInput = document.getElementById('maint-item-custom');
+            if (sel.value === 'custom') {
+                customInput.classList.remove('hidden');
+            } else {
+                customInput.classList.add('hidden');
+            }
+        }
+
+        function handleAddMaintenance(e) {
+            e.preventDefault();
+            const car = appState.cars.find(c => c.id === appState.selectedCarId);
+            if (!car) return;
+
+            const selVal = document.getElementById('maint-item-select').value;
+            const itemName = selVal === 'custom'
+                ? (document.getElementById('maint-item-custom').value.trim() || 'ซ่อมบำรุงทั่วไป')
+                : selVal;
+            const odo = parseFloat(document.getElementById('maint-odo').value) || Number(car.odometer || 0);
+            const interval = parseFloat(document.getElementById('maint-interval').value) || 10000;
+            const cost = parseFloat(document.getElementById('maint-cost').value) || 0;
+            const shop = document.getElementById('maint-shop').value.trim();
+
+            appState.serviceHistory.unshift({
+                id: 'srv-' + Date.now(),
+                carId: car.id,
+                item: itemName,
+                date: TODAY_STR,
+                odometer: odo,
+                cost,
+                shop
+            });
+
+            const existingTracker = appState.maintenanceTrackers.find(m => m.carId === car.id && m.item === itemName);
+            if (existingTracker) {
+                existingTracker.lastOdo = odo;
+                existingTracker.intervalKm = interval;
+                existingTracker.nextOdo = odo + interval;
+            } else {
+                appState.maintenanceTrackers.push({
+                    id: 'maint-' + Date.now(),
+                    carId: car.id,
+                    item: itemName,
+                    lastOdo: odo,
+                    intervalKm: interval,
+                    nextOdo: odo + interval
+                });
+            }
+
+            if (odo > Number(car.odometer || 0)) {
+                car.odometer = odo;
+            }
+
+            saveState();
+            closeModal('modal-maintenance');
+            renderCarSelectors();
+            checkSmartAlerts();
+            renderCareTab();
+            showToast('บันทึกประวัติซ่อมบำรุงแล้ว');
+        }
+
+        function openDocumentModal(docKey) {
+            const car = appState.cars.find(c => c.id === appState.selectedCarId);
+            if (!car || !car.documents || !car.documents[docKey]) return;
+
+            const doc = car.documents[docKey];
+            document.getElementById('doc-modal-key').value = docKey;
+            document.getElementById('doc-modal-title').textContent = `อัปเดต: ${doc.label}`;
+            document.getElementById('doc-modal-date').value = doc.expiry || TODAY_STR;
+            document.getElementById('doc-modal-note').value = doc.note || '';
+            openModal('modal-document');
+        }
+
+        function handleUpdateDocument(e) {
+            e.preventDefault();
+            const car = appState.cars.find(c => c.id === appState.selectedCarId);
+            const docKey = document.getElementById('doc-modal-key').value;
+            if (!car || !car.documents || !car.documents[docKey]) return;
+
+            car.documents[docKey].expiry = document.getElementById('doc-modal-date').value;
+            car.documents[docKey].note = document.getElementById('doc-modal-note').value.trim();
+
+            saveState();
+            closeModal('modal-document');
+            checkSmartAlerts();
+            renderCareTab();
+            showToast('อัปเดตวันหมดอายุเรียบร้อยแล้ว');
+        }
+
+        function renderCareTab() {
+            const car = appState.cars.find(c => c.id === appState.selectedCarId) || appState.cars[0];
+            if (!car) return;
+
+            const carCard = document.getElementById('care-car-card');
+            carCard.innerHTML = `
+                <div class="flex items-start justify-between gap-2">
+                    <div>
+                        <div class="text-lg font-bold text-slate-900">${escapeHtml(car.name)}</div>
+                        <div class="text-xs font-semibold text-slate-500 mt-0.5">${escapeHtml(car.plate)} • น้ำมันหลัก: ${escapeHtml(car.defaultFuel)}</div>
+                    </div>
+                    <button type="button" onclick="openCarManagerModal(); startEditCar('${car.id}');" class="text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-xl transition">
+                        แก้ไขข้อมูลรถ
+                    </button>
+                </div>
+                <div class="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-center">
+                    <div class="bg-slate-50 p-2.5 rounded-2xl">
+                        <div class="text-[11px] text-slate-500 font-semibold">เลขไมล์ปัจจุบัน</div>
+                        <div class="text-sm font-extrabold font-num text-slate-900 mt-0.5">${Number(car.odometer || 0).toLocaleString()} กม.</div>
+                    </div>
+                    <div class="bg-slate-50 p-2.5 rounded-2xl">
+                        <div class="text-[11px] text-slate-500 font-semibold">ความจุถัง</div>
+                        <div class="text-sm font-extrabold font-num text-slate-900 mt-0.5">${car.tankCapacity || '-'} ลิตร</div>
+                    </div>
+                    <div class="bg-slate-50 p-2.5 rounded-2xl">
+                        <div class="text-[11px] text-slate-500 font-semibold">ลมยางมาตรฐาน</div>
+                        <div class="text-sm font-extrabold font-num text-slate-900 mt-0.5">${escapeHtml(car.tirePressure || '-')}</div>
+                    </div>
+                </div>
+            `;
+
+            const maintList = document.getElementById('maintenance-list');
+            const trackers = appState.maintenanceTrackers.filter(m => m.carId === car.id);
+            maintList.innerHTML = trackers.length === 0
+                ? `<div class="bg-white rounded-2xl p-4 text-xs text-slate-500 text-center border border-slate-200/80">ยังไม่มีรายการเช็กระยะ</div>`
+                : trackers.map(m => {
+                    const remaining = Number(m.nextOdo || 0) - Number(car.odometer || 0);
+                    const totalSpan = Math.max(1, Number(m.intervalKm || 10000));
+                    const pct = Math.min(100, Math.max(0, Math.round(((totalSpan - Math.max(0, remaining)) / totalSpan) * 100)));
+                    const statusText = remaining <= 0
+                        ? `เลยกำหนดมาแล้ว ${Math.abs(remaining).toLocaleString()} กม.`
+                        : `เหลืออีก ${remaining.toLocaleString()} กม.`;
+                    const statusColor = remaining <= 0 ? 'text-rose-600' : (remaining <= 500 ? 'text-amber-700' : 'text-emerald-700');
+
+                    return `
+                        <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-2xs space-y-2">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-sm font-bold text-slate-900">${escapeHtml(m.item)}</span>
+                                <span class="text-xs font-bold font-num ${statusColor}">${statusText}</span>
+                            </div>
+                            <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                                <div class="h-full ${remaining <= 500 ? 'bg-amber-500' : 'bg-blue-600'} rounded-full" style="width: ${pct}%"></div>
+                            </div>
+                            <div class="flex justify-between text-[11px] text-slate-500 font-num">
+                                <span>ไมล์ล่าสุด: ${Number(car.odometer || 0).toLocaleString()} กม.</span>
+                                <span>ครบกำหนด: ${Number(m.nextOdo || 0).toLocaleString()} กม.</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+            const srvList = document.getElementById('service-history-list');
+            const srvs = appState.serviceHistory.filter(s => s.carId === car.id);
+            srvList.innerHTML = srvs.length === 0
+                ? `<div class="bg-white rounded-2xl p-3.5 text-xs text-slate-500 text-center border border-slate-200/80">ยังไม่มีประวัติการเข้าศูนย์หรือซ่อม</div>`
+                : srvs.map(s => `
+                    <div class="bg-white rounded-2xl p-3.5 border border-slate-200/80 flex items-center justify-between gap-2">
+                        <div>
+                            <div class="text-sm font-bold text-slate-900">${escapeHtml(s.item)}</div>
+                            <div class="text-xs text-slate-500 font-num">${formatThaiDate(s.date)} • ไมล์ ${Number(s.odometer || 0).toLocaleString()} กม. ${s.shop ? `• ${escapeHtml(s.shop)}` : ''}</div>
+                        </div>
+                        <div class="text-sm font-extrabold font-num text-slate-800">฿${Number(s.cost || 0).toLocaleString()}</div>
+                    </div>
+                `).join('');
+
+            const docsList = document.getElementById('documents-list');
+            const docEntries = Object.entries(car.documents || {});
+            docsList.innerHTML = docEntries.length === 0
+                ? `<div class="bg-white rounded-2xl p-4 text-xs text-slate-500 text-center border border-slate-200/80">ยังไม่มีรายการเอกสาร กด "+ เพิ่มรายการ" เพื่อเพิ่มได้ครับ</div>`
+                : docEntries.map(([key, doc]) => {
+                    const diffDays = Math.ceil((new Date(doc.expiry) - new Date(TODAY_STR)) / (1000 * 60 * 60 * 24));
+                    let badgeClass = 'bg-emerald-100 text-emerald-800';
+                    let badgeText = `อีก ${diffDays} วัน`;
+                    if (diffDays < 0) {
+                        badgeClass = 'bg-rose-100 text-rose-800';
+                        badgeText = `เกิน ${Math.abs(diffDays)} วัน`;
+                    } else if (diffDays <= 30) {
+                        badgeClass = 'bg-amber-100 text-amber-800';
+                        badgeText = `เหลือ ${diffDays} วัน`;
+                    }
+
+                    return `
+                        <button type="button" onclick="openDocumentModal('${key}')" class="w-full text-left bg-white hover:bg-slate-50 rounded-2xl p-3.5 border border-slate-200/80 flex items-center justify-between gap-2 transition">
+                            <div>
+                                <div class="text-sm font-bold text-slate-900">${escapeHtml(doc.label)}</div>
+                                <div class="text-xs text-slate-500 mt-0.5 font-num">หมดอายุ ${formatThaiDate(doc.expiry)} ${doc.note ? `• ${escapeHtml(doc.note)}` : ''}</div>
+                            </div>
+                            <span class="text-xs font-bold px-2.5 py-1 rounded-xl shrink-0 ${badgeClass}">${badgeText}</span>
+                        </button>
+                    `;
+                }).join('');
+        }
+
+        function populateStatsCarFilter() {
+            const select = document.getElementById('stats-car-filter');
+            if (!select) return;
+            const prevVal = select.value || 'all';
+            select.innerHTML = [
+                `<option value="all">รถทุกคันรวมกัน</option>`,
+                ...appState.cars.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`)
+            ].join('');
+            select.value = Array.from(select.options).some(o => o.value === prevVal) ? prevVal : 'all';
+        }
+
+        function handlePeriodChange() {
+            const period = document.getElementById('stats-period-filter').value;
+            const customBox = document.getElementById('custom-date-range');
+            if (period === 'custom') {
+                customBox.classList.remove('hidden');
+                customBox.classList.add('grid');
+                if (!document.getElementById('stats-date-start').value) {
+                    const d = new Date(TODAY_STR);
+                    d.setDate(d.getDate() - 30);
+                    document.getElementById('stats-date-start').value = d.toISOString().split('T')[0];
+                }
+                if (!document.getElementById('stats-date-end').value) {
+                    document.getElementById('stats-date-end').value = TODAY_STR;
+                }
+            } else {
+                customBox.classList.add('hidden');
+                customBox.classList.remove('grid');
+            }
+            renderStats();
+        }
+
+        function getFilteredFuelLogs() {
+            const carFilter = document.getElementById('stats-car-filter')?.value || 'all';
+            const period = document.getElementById('stats-period-filter')?.value || '3_months';
+            const now = new Date(TODAY_STR);
+            let startDate = null;
+            let endDate = TODAY_STR;
+
+            if (period === 'this_month') {
+                startDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+            } else if (period === '3_months') {
+                const d = new Date(now);
+                d.setDate(d.getDate() - 90);
+                startDate = d.toISOString().split('T')[0];
+            } else if (period === 'this_year') {
+                startDate = `${now.getFullYear()}-01-01`;
+            } else if (period === 'custom') {
+                startDate = document.getElementById('stats-date-start')?.value || null;
+                endDate = document.getElementById('stats-date-end')?.value || TODAY_STR;
+            }
+
+            return appState.fuelLogs
+                .filter(log => {
+                    if (carFilter !== 'all' && log.carId !== carFilter) return false;
+                    if (startDate && log.date < startDate) return false;
+                    if (endDate && log.date > endDate) return false;
+                    return true;
+                })
+                .sort((a, b) => {
+                    if (b.date !== a.date) return b.date.localeCompare(a.date);
+                    return Number(b.odometer || 0) - Number(a.odometer || 0);
+                });
+        }
+
+        function renderStats() {
+            const logs = getFilteredFuelLogs();
+            const carFilter = document.getElementById('stats-car-filter')?.value || 'all';
+
+            let totalCost = 0;
+            let totalLiters = 0;
+            logs.forEach(l => {
+                totalCost += Number(l.amount || 0);
+                totalLiters += Number(l.liters || 0);
+            });
+
+            let totalDist = 0;
+            let fullTankDistSum = 0;
+            let fullTankFuelSum = 0;
+            const chartPoints = [];
+
+            const logsByCar = {};
+            appState.fuelLogs.forEach(l => {
+                if (!logsByCar[l.carId]) logsByCar[l.carId] = [];
+                logsByCar[l.carId].push(l);
+            });
+
+            Object.keys(logsByCar).forEach(carId => {
+                if (carFilter !== 'all' && carId !== carFilter) return;
+                const asc = [...logsByCar[carId]].sort((a, b) => {
+                    if (a.date !== b.date) return a.date.localeCompare(b.date);
+                    return Number(a.odometer || 0) - Number(b.odometer || 0);
+                });
+
+                let accLiters = 0;
+                for (let i = 1; i < asc.length; i++) {
+                    const prev = asc[i - 1];
+                    const curr = asc[i];
+                    const dist = Number(curr.odometer) - Number(prev.odometer);
+                    const isInFiltered = logs.some(item => item.id === curr.id);
+
+                    if (dist > 0) {
+                        if (isInFiltered) totalDist += dist;
+                        accLiters += Number(curr.liters || 0);
+
+                        if (curr.fullTank && accLiters > 0) {
+                            const kmpl = dist / accLiters;
+                            if (isInFiltered) {
+                                fullTankDistSum += dist;
+                                fullTankFuelSum += accLiters;
+                                chartPoints.push({
+                                    label: formatThaiDate(curr.date),
+                                    value: Number(kmpl.toFixed(2))
+                                });
+                            }
+                            accLiters = 0;
+                        }
+                    }
+                }
+            });
+
+            const avgKmpl = fullTankFuelSum > 0 ? (fullTankDistSum / fullTankFuelSum) : 0;
+            const costPerKm = totalDist > 0 ? (totalCost / totalDist) : 0;
+
+            document.getElementById('stat-total-cost').textContent = totalCost.toLocaleString('th-TH', { maximumFractionDigits: 0 });
+            document.getElementById('stat-total-liters').textContent = `${totalLiters.toFixed(1)} ลิตร`;
+            document.getElementById('stat-avg-kml').textContent = avgKmpl > 0 ? avgKmpl.toFixed(1) : '-';
+            document.getElementById('stat-total-dist').textContent = totalDist.toLocaleString('th-TH');
+            document.getElementById('stat-cost-per-km').textContent = `เฉลี่ย ${costPerKm.toFixed(2)} บาท/กม.`;
+            document.getElementById('history-count').textContent = `${logs.length} รายการ`;
+
+            renderConsumptionChart(chartPoints);
+
+            const listEl = document.getElementById('fuel-history-list');
+            if (!listEl) return;
+
+            if (logs.length === 0) {
+                listEl.innerHTML = `
+                    <div class="bg-white rounded-2xl p-6 text-center border border-slate-200/80 text-sm text-slate-500">
+                        ยังไม่มีประวัติการเติมน้ำมันในช่วงเวลาที่เลือก
+                    </div>
+                `;
+                return;
+            }
+
+            listEl.innerHTML = logs.map(log => {
+                const car = appState.cars.find(c => c.id === log.carId);
+                const isSynced = log.syncStatus === 'synced';
+                return `
+                    <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-2xs space-y-2">
+                        <div class="flex items-start justify-between gap-2">
+                            <div>
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <span class="text-sm font-bold text-slate-900 font-num">${formatThaiDate(log.date)}</span>
+                                    <span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${isSynced ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-300'}">
+                                        ${isSynced ? '✓ ซิงค์แล้ว' : '☁️ รอซิงค์'}
+                                    </span>
+                                </div>
+                                <div class="flex items-center gap-1.5 flex-wrap mt-1">
+                                    <span class="text-xs font-bold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700">${escapeHtml(car ? car.name : 'รถ')}</span>
+                                    <span class="text-xs font-bold px-2 py-0.5 rounded-lg ${getBrandBadgeClass(log.brand)}">${escapeHtml(log.brand || 'ปั๊ม')}</span>
+                                    <span class="text-xs font-semibold px-2 py-0.5 rounded-lg bg-blue-50 text-blue-700">${escapeHtml(log.fuelType)}</span>
+                                    ${log.fullTank ? '<span class="text-xs font-bold px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700">เต็มถัง</span>' : ''}
+                                </div>
+                            </div>
+                            <div class="text-right shrink-0">
+                                <div class="text-lg font-extrabold font-num text-blue-700">฿${Number(log.amount || 0).toLocaleString('th-TH', { maximumFractionDigits: 2 })}</div>
+                                <div class="text-xs font-bold font-num text-slate-500">${Number(log.liters || 0).toFixed(2)} ลิตร</div>
+                            </div>
+                        </div>
+                        <div class="text-xs text-slate-500 font-num">ไมล์ ${Number(log.odometer || 0).toLocaleString('th-TH')} กม. • ลิตรละ ฿${Number(log.pricePerLiter || 0).toFixed(2)}</div>
+                        ${log.location ? `<div class="text-xs text-slate-500">📍 ${escapeHtml(log.location)}</div>` : ''}
+                        ${log.note ? `<div class="text-xs font-medium text-indigo-700 bg-indigo-50 px-3 py-1.5 rounded-xl">📝 ${escapeHtml(log.note)}</div>` : ''}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderConsumptionChart(points) {
+            const canvas = document.getElementById('consumptionChart');
+            if (!canvas || typeof Chart === 'undefined') return;
+
+            if (consumptionChartInstance) {
+                consumptionChartInstance.destroy();
+            }
+
+            const labels = points.length > 0 ? points.map(p => p.label) : ['ยังไม่มีข้อมูลเต็มถัง'];
+            const data = points.length > 0 ? points.map(p => p.value) : [0];
+
+            consumptionChartInstance = new Chart(canvas, {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [{
+                        label: 'กม./ลิตร',
+                        data,
+                        borderColor: '#059669',
+                        backgroundColor: 'rgba(5, 150, 105, 0.14)',
+                        borderWidth: 2.5,
+                        pointRadius: 3.5,
+                        pointBackgroundColor: '#059669',
+                        fill: true,
+                        tension: 0.35
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: { beginAtZero: false, grid: { color: '#f1f5f9' } },
+                        x: { grid: { display: false } }
+                    }
+                }
+            });
+        }
+
+        function formatThaiDate(dateStr) {
+            if (!dateStr) return '-';
+            const parts = String(dateStr).split('-');
+            if (parts.length !== 3) return String(dateStr);
+            const year = Number(parts[0]);
+            const month = Number(parts[1]) - 1;
+            const day = Number(parts[2]);
+            const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+            if (Number.isNaN(year) || Number.isNaN(month) || Number.isNaN(day) || !months[month]) {
+                return String(dateStr);
+            }
+            return `${day} ${months[month]} ${year + 543}`;
+        }
+
+        function escapeHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            const msgEl = document.getElementById('toast-message');
+            if (!toast || !msgEl) return;
+            msgEl.textContent = message;
+            toast.classList.remove('opacity-0', '-translate-y-2');
+            toast.classList.add('opacity-100', 'translate-y-0');
+            clearTimeout(window.__carlogToastTimer);
+            window.__carlogToastTimer = setTimeout(() => {
+                toast.classList.remove('opacity-100', 'translate-y-0');
+                toast.classList.add('opacity-0', '-translate-y-2');
+            }, 2400);
+        }
+
+        function registerPwaAssets() {
+            try {
+                // สร้างไอคอน SVG แบบ Data URL เพื่อใช้ใน Manifest และ Apple Touch Icon
+                const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#2563eb"/><stop offset="100%" stop-color="#4f46e5"/></linearGradient></defs><rect width="192" height="192" rx="44" fill="url(#g)"/><path d="M108 38L52 106h42l-10 48 56-68h-42l10-48z" fill="#ffffff"/></svg>`;
+                const iconUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgIcon);
+
+                const appleIconLink = document.getElementById('pwa-apple-icon');
+                if (appleIconLink) {
+                    appleIconLink.href = iconUrl;
+                }
+
+                // สร้าง Manifest JSON สำหรับติดตั้งบนหน้าจอหลัก (Add to Home Screen)
+                const manifestData = {
+                    name: 'CarLog - บันทึกค่าน้ำมัน & ดูแลรถ',
+                    short_name: 'CarLog',
+                    description: 'บันทึกค่าน้ำมัน คำนวณอัตราสิ้นเปลือง และแจ้งเตือนเช็กระยะดูแลรถ',
+                    start_url: './',
+                    scope: './',
+                    display: 'standalone',
+                    orientation: 'portrait',
+                    background_color: '#eef2f6',
+                    theme_color: '#1d4ed8',
+                    icons: [
+                        {
+                            src: iconUrl,
+                            sizes: '192x192',
+                            type: 'image/svg+xml',
+                            purpose: 'any maskable'
+                        },
+                        {
+                            src: iconUrl,
+                            sizes: '512x512',
+                            type: 'image/svg+xml',
+                            purpose: 'any maskable'
+                        }
+                    ]
+                };
+
+                const manifestBlob = new Blob([JSON.stringify(manifestData, null, 2)], {
+                    type: 'application/manifest+json'
+                });
+                const manifestObjectUrl = URL.createObjectURL(manifestBlob);
+                const manifestLink = document.getElementById('pwa-manifest-link');
+                if (manifestLink) {
+                    manifestLink.href = manifestObjectUrl;
+                }
+
+                // ลงทะเบียน Service Worker เมื่อรันบน HTTP/HTTPS (ไม่รันบน blob:/file: เพื่อป้องกัน error)
+                const isSupportedProtocol = window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+                if ('serviceWorker' in navigator && isSupportedProtocol) {
+                    navigator.serviceWorker.register('./service-worker.js', { scope: './' }).catch((swErr) => {
+                        console.warn('Service Worker registration skipped:', swErr);
+                    });
+                }
+            } catch (err) {
+                console.error('PWA setup error:', err);
+            }
+        }
+
+        function initApp() {
+            registerPwaAssets();
+            appState = loadState();
+            updateSyncStatusUI();
+            renderFuelAndBrandOptions();
+            renderCarSelectors();
+            selectCar(appState.selectedCarId);
+            populateStatsCarFilter();
+            checkSmartAlerts();
+            switchTab(activeTab);
+        }
+
+        // เริ่มต้นแอป
+        window.onload = initApp;
+    </script>
+</body>
+</html>
