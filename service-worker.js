@@ -1,4 +1,4 @@
-const CACHE_NAME = 'carlog-cache-v400';
+const CACHE_NAME = 'carlog-cache-v401';
 const STATIC_ASSETS = [
     './',
     './index.html',
