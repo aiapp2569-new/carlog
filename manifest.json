@@ -1,0 +1,26 @@
+{
+  "name": "CarLog - บันทึกค่าน้ำมัน & ดูแลรถ",
+  "short_name": "CarLog",
+  "description": "แอปบันทึกค่าน้ำมัน คำนวณอัตราสิ้นเปลือง และแจ้งเตือนเช็กระยะดูแลรถ",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#eef2f6",
+  "theme_color": "#1d4ed8",
+  "lang": "th",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
