@@ -95,6 +95,80 @@
         <form id="fuelForm" onsubmit="saveFuelLog(event)" class="space-y-4 text-sm">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">เลือกรถ</label>
+              <select id="fuelCarId" onchange="onFuelCarChange()" required class="w-full border border-slate-300 rounded-xl px-3.5 py-3 bg-white font-medium"></select>
+            </div>
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label class="block text-xs font-semibold text-slate-600">วันที่เติม</label>
+                <button type="button" onclick="setFuelDateToday()" class="text-[11px] text-blue-600 hover:underline font-semibold">ตั้งเป็นวันนี้</button>
+              </div>
+              <input type="date" id="fuelDate" required class="w-full border border-slate-300 rounded-xl px-3.5 py-3 bg-white" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">ยี่ห้อปั๊มน้ำมัน</label>
+              <select id="fuelBrand" onchange="onFuelBrandChange()" class="w-full border border-slate-300 rounded-xl px-3.5 py-3 bg-white">
+                <option value="PTT (ปตท.)">PTT (ปตท.)</option>
+                <option value="Bangchak (บางจาก)">Bangchak (บางจาก)</option>
+                <option value="Shell (เชลล์)">Shell (เชลล์)</option>
+                <option value="Esso / Bangchak">Esso / Bangchak</option>
+                <option value="PT (พีที)">PT (พีที)</option>
+                <option value="Caltex (คาลเท็กซ์)">Caltex (คาลเท็กซ์)</option>
+                <option value="Susco (ซัสโก้)">Susco (ซัสโก้)</option>
+                <option value="อื่นๆ">อื่นๆ (กรอกเอง)</option>
+              </select>
+              <input type="text" id="fuelBrandCustom" placeholder="ระบุชื่อปั๊มน้ำมัน" class="hidden mt-2 w-full border border-blue-300 bg-blue-50/40 rounded-xl px-3.5 py-2.5 text-sm" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">ชนิดน้ำมัน</label>
+              <select id="fuelTypeSelect" onchange="onFuelTypeChange()" class="w-full border border-slate-300 rounded-xl px-3.5 py-3 bg-white">
+                <option value="แก๊สโซฮอล์ 95">แก๊สโซฮอล์ 95</option>
+                <option value="ดีเซล">ดีเซล</option>
+                <option value="แก๊สโซฮอล์ 91">แก๊สโซฮอล์ 91</option>
+                <option value="แก๊สโซฮอล์ E20">แก๊สโซฮอล์ E20</option>
+                <option value="แก๊สโซฮอล์ E85">แก๊สโซฮอล์ E85</option>
+                <option value="เบนซิน 95">เบนซิน 95</option>
+                <option value="ดีเซลพรีเมียม">ดีเซลพรีเมียม</option>
+                <option value="อื่นๆ">อื่นๆ (กรอกเอง)</option>
+              </select>
+              <input type="text" id="fuelTypeCustom" placeholder="ระบุชนิดน้ำมัน / พลังงาน" class="hidden mt-2 w-full border border-blue-300 bg-blue-50/40 rounded-xl px-3.5 py-2.5 text-sm" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">เลขไมล์ปัจจุบัน (กม.)</label>
+              <input type="number" id="fuelOdometer" placeholder="กรอกเลขไมล์หน้าปัด" required class="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-base font-semibold" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">ราคา / ลิตร (บาท)</label>
+              <input type="number" step="0.01" id="fuelPricePerLiter" oninput="calcFuel('price')" placeholder="0.00" required class="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-base font-semibold bg-amber-50/40" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">จำนวนเงินที่จ่าย (บาท)</label>
+              <input type="number" step="0.01" id="fuelTotalCost" oninput="calcFuel('total')" placeholder="เช่น 1000" required class="w-full border border-blue-300 bg-blue-50/30 rounded-xl px-3.5 py-3 text-base font-bold text-blue-900" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">ปริมาณน้ำมัน (ลิตร)</label>
+              <input type="number" step="0.01" id="fuelLiters" oninput="calcFuel('liters')" placeholder="คำนวณอัตโนมัติ" required class="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-base font-semibold" />
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
+            <label for="fuelFullTank" class="text-xs font-semibold text-slate-700 cursor-pointer select-none flex items-center gap-2">
+              <input type="checkbox" id="fuelFullTank" class="w-4 h-4 rounded text-blue-600" />
+              ⛽ เติมเต็มถัง (ใช้คำนวณอัตราสิ้นเปลืองแม่นยำ)
+            </label>
+          </div>
+
+          <div>
             <label class="block text-xs font-semibold text-slate-600 mb-1.5">พิกัดปั๊ม / สาขา (GPS หรือข้อความ)</label>
             <div class="flex gap-2">
               <input type="text" id="fuelLocation" placeholder="เช่น 13.912500, 100.606700 หรือ สาขาดอนเมือง" class="flex-1 border border-slate-300 rounded-xl px-3.5 py-3 text-sm" />
