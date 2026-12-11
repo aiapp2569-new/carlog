@@ -1,0 +1,1187 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>CarLog - บันทึกรถยนต์และค่าน้ำมัน</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0f172a" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Sarabun', sans-serif;
+      background-color: #f1f5f9;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tab-active {
+      color: #2563eb;
+      border-bottom: 2.5px solid #2563eb;
+      font-weight: 700;
+      background-color: #eff6ff;
+    }
+  </style>
+</head>
+<body class="text-slate-800 pb-24">
+
+  <!-- Header -->
+  <header class="bg-slate-900 text-white sticky top-0 z-30 shadow-md">
+    <div class="max-w-2xl mx-auto px-3.5 py-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="text-2xl shrink-0">🚘</span>
+        <div class="truncate">
+          <h1 class="font-bold text-lg leading-tight">CarLog</h1>
+          <p id="syncStatusText" class="text-[11px] text-slate-300 truncate">พร้อมใช้งาน</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button onclick="pullFromSheets()" class="bg-slate-800 hover:bg-slate-700 text-xs px-2.5 py-2 rounded-xl border border-slate-700 flex items-center gap-1">
+          🔄 ดึงข้อมูล
+        </button>
+        <button onclick="syncToSheets()" class="bg-blue-600 hover:bg-blue-500 text-xs px-2.5 py-2 rounded-xl font-semibold flex items-center gap-1">
+          ☁️ ซิงค์
+        </button>
+        <button onclick="openSettingsModal()" class="bg-slate-800 hover:bg-slate-700 p-2 rounded-xl border border-slate-700 text-sm" title="ตั้งค่า">
+          ⚙️
+        </button>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <nav class="bg-white text-slate-600 border-b border-slate-200 overflow-x-auto">
+      <div class="max-w-2xl mx-auto grid grid-cols-5 text-center text-xs min-w-[460px]">
+        <button id="tab-fuel" onclick="switchTab('fuel')" class="py-3 tab-active">⛽ เติมน้ำมัน</button>
+        <button id="tab-overview" onclick="switchTab('overview')" class="py-3">📊 ภาพรวม/ประวัติ</button>
+        <button id="tab-cars" onclick="switchTab('cars')" class="py-3">🚗 รถของฉัน</button>
+        <button id="tab-maint" onclick="switchTab('maint')" class="py-3">🔧 ซ่อมบำรุง</button>
+        <button id="tab-docs" onclick="switchTab('docs')" class="py-3">📄 เอกสาร/ภาษี</button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="max-w-2xl mx-auto px-3.5 pt-4 space-y-4">
+
+    <!-- Smart Alerts Banner (แจ้งเตือนทั้งเอกสารหมดอายุและซ่อมบำรุง) -->
+    <div id="smartAlertsBox" class="hidden space-y-2"></div>
+
+    <!-- TAB 1: FUEL ENTRY -->
+    <section id="view-fuel" class="space-y-3.5">
+
+      <!-- Compact Live Standard Oil Price Bar (แสดงเฉพาะหน้าเติมน้ำมัน) -->
+      <div class="bg-slate-800 text-white rounded-xl px-3 py-2 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span class="font-semibold text-slate-300">⛽ ราคากลาง:</span>
+          <span>95: <strong id="price-g95" class="text-amber-300">--.--</strong></span>
+          <span>ดีเซล: <strong id="price-diesel" class="text-emerald-300">--.--</strong></span>
+          <span id="oilOtherPrices" class="text-[11px] text-slate-300">E20: --.-- | 91: --.--</span>
+        </div>
+        <div class="flex items-center gap-2 ml-auto">
+          <span id="oilUpdatedAt" class="text-[10px] text-slate-400">กำลังโหลด...</span>
+          <button type="button" onclick="fetchLiveOilPrices(true)" class="bg-white/15 hover:bg-white/25 px-2 py-0.5 rounded text-[11px] font-medium">
+            รีเฟรช
+          </button>
+        </div>
+      </div>
+
+      <!-- Fuel Form Card -->
+      <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200/80">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="font-bold text-base flex items-center gap-1.5">➕ บันทึกการเติมน้ำมัน</h3>
+          <button type="button" onclick="switchTab('overview')" class="text-xs text-blue-600 hover:underline font-medium">
+            ดูประวัติ & สรุป →
+          </button>
+        </div>
+
+        <form id="fuelForm" onsubmit="saveFuelLog(event)" class="space-y-4 text-sm">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">เลือกรถ</label>
+              <select id="fuelCarId" onchange="onFuelCarChange()" required class="w-full border border-slate-300 rounded-xl px-3.5 py-3 bg-white text-sm font-medium"></select>
+            </div>
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label class="block text-xs font-semibold text-slate-600">วันที่เติม (ค่าเริ่มต้น: วันนี้)</label>
+                <button type="button" onclick="setFuelDateToday()" class="text-[11px] text-blue-600 hover:underline font-medium">ตั้งเป็นวันนี้</button>
+              </div>
+              <input type="date" id="fuelDate" required class="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm font-medium" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">ชนิดน้ำมัน</label>
+              <select id="fuelTypeSelect" onchange="onFuelTypeChange()" class="w-full border border-slate-300 rounded-xl px-3.5 py-3 bg-white text-sm font-medium">
+                <option value="แก๊สโซฮอล์ 95">แก๊สโซฮอล์ 95</option>
+                <option value="ดีเซล">ดีเซล</option>
+                <option value="แก๊สโซฮอล์ 91">แก๊สโซฮอล์ 91</option>
+                <option value="แก๊สโซฮอล์ E20">แก๊สโซฮอล์ E20</option>
+                <option value="แก๊สโซฮอล์ E85">แก๊สโซฮอล์ E85</option>
+                <option value="เบนซิน 95">เบนซิน 95</option>
+                <option value="ดีเซลพรีเมียม">ดีเซลพรีเมียม</option>
+                <option value="อื่นๆ">อื่นๆ (กรอกเอง)</option>
+              </select>
+              <input type="text" id="fuelTypeCustom" placeholder="ระบุชนิดน้ำมัน เช่น B20 / E10" class="hidden mt-2 w-full border border-blue-300 bg-blue-50/40 rounded-xl px-3.5 py-2.5 text-sm" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">ยี่ห้อปั๊ม</label>
+              <select id="fuelBrand" onchange="onFuelBrandChange()" class="w-full border border-slate-300 rounded-xl px-3.5 py-3 bg-white text-sm font-medium">
+                <option value="PTT">ปตท. (PTT)</option>
+                <option value="Bangchak">บางจาก</option>
+                <option value="Shell">เชลล์ (Shell)</option>
+                <option value="PT">พีที (PT)</option>
+                <option value="Caltex">คาลเท็กซ์</option>
+                <option value="อื่นๆ">อื่นๆ (กรอกเอง)</option>
+              </select>
+              <input type="text" id="fuelBrandCustom" placeholder="ระบุชื่อปั๊ม เช่น Susco / Cosmo" class="hidden mt-2 w-full border border-blue-300 bg-blue-50/40 rounded-xl px-3.5 py-2.5 text-sm" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">ราคา/ลิตร (฿)</label>
+              <input type="number" step="0.01" id="fuelPricePerLiter" oninput="calcFuel('price')" placeholder="0.00" required class="w-full border border-slate-300 rounded-xl px-3.5 py-3 font-bold text-blue-700 text-base" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">จำนวนเงิน (฿)</label>
+              <input type="number" step="0.01" id="fuelTotalCost" oninput="calcFuel('total')" placeholder="เช่น 1000" required class="w-full border border-slate-300 rounded-xl px-3.5 py-3 font-semibold text-base" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">จำนวนลิตร</label>
+              <input type="number" step="0.01" id="fuelLiters" oninput="calcFuel('liters')" placeholder="0.00" required class="w-full border border-slate-300 rounded-xl px-3.5 py-3 bg-slate-50 font-semibold text-base" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">เลขไมล์ปัจจุบัน (กม.)</label>
+              <input type="number" id="fuelOdometer" required class="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-base font-medium" />
+            </div>
+            <div class="flex items-end">
+              <label class="w-full flex items-center gap-3 border border-slate-300 bg-slate-50 rounded-xl px-3.5 py-3 cursor-pointer select-none">
+                <input type="checkbox" id="fuelFullTank" class="w-5 h-5 accent-blue-600 rounded" />
+                <span class="font-semibold text-sm text-slate-800">⛽ เต็มถัง</span>
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1.5">หมายเหตุ</label>
+            <input type="text" id="fuelNote" placeholder="เช่น วิ่งทางไกล / เปิดแอร์ตลอด" class="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm" />
+          </div>
+
+          <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold py-3.5 rounded-2xl shadow-sm text-base transition">
+            ✅ บันทึกรายการเติมน้ำมัน
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- TAB 2: OVERVIEW DASHBOARD & FUEL HISTORY -->
+    <section id="view-overview" class="hidden space-y-4">
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="font-bold text-sm">📊 แดชบอร์ดประมวลผลข้อมูล</h3>
+          <div class="flex items-center gap-2">
+            <select id="overviewCarFilter" onchange="renderOverviewAndHistory()" class="border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs bg-white font-medium">
+              <option value="ALL">ทุกคัน</option>
+            </select>
+            <select id="overviewPeriodFilter" onchange="onOverviewPeriodChange()" class="border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs bg-white font-medium">
+              <option value="ALL">ทั้งหมด</option>
+              <option value="THIS_MONTH">เดือนนี้</option>
+              <option value="LAST_MONTH">เดือนที่แล้ว</option>
+              <option value="LAST_3_MONTHS">3 เดือนล่าสุด</option>
+              <option value="THIS_YEAR">ปีนี้</option>
+              <option value="CUSTOM">กำหนดช่วงวันที่...</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Custom Date Range Picker -->
+        <div id="overviewCustomRange" class="hidden grid grid-cols-2 gap-2 pt-1">
+          <div>
+            <label class="block text-[11px] text-slate-500 mb-0.5">ตั้งแต่วันที่</label>
+            <input type="date" id="overviewStartDate" onchange="renderOverviewAndHistory()" class="w-full border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-500 mb-0.5">ถึงวันที่</label>
+            <input type="date" id="overviewEndDate" onchange="renderOverviewAndHistory()" class="w-full border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div class="bg-blue-50 border border-blue-100 rounded-xl p-3">
+            <div class="text-[11px] text-blue-700">ค่าน้ำมันรวม</div>
+            <div id="statFuelCost" class="text-base font-bold text-blue-900 mt-0.5">0 ฿</div>
+          </div>
+          <div class="bg-emerald-50 border border-emerald-100 rounded-xl p-3">
+            <div class="text-[11px] text-emerald-700">ปริมาณรวม</div>
+            <div id="statFuelLiters" class="text-base font-bold text-emerald-900 mt-0.5">0.00 ลิตร</div>
+          </div>
+          <div class="bg-amber-50 border border-amber-100 rounded-xl p-3">
+            <div class="text-[11px] text-amber-700">เฉลี่ย กม./ลิตร</div>
+            <div id="statKmPerLiter" class="text-base font-bold text-amber-900 mt-0.5">-</div>
+          </div>
+          <div class="bg-slate-100 border border-slate-200 rounded-xl p-3">
+            <div class="text-[11px] text-slate-600">ซ่อม+เอกสารรวม</div>
+            <div id="statOtherCost" class="text-base font-bold text-slate-900 mt-0.5">0 ฿</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="space-y-2">
+        <div class="flex items-center justify-between px-1">
+          <h3 class="font-bold text-sm text-slate-700">🕒 ประวัติการเติมน้ำมัน</h3>
+          <span id="fuelHistoryCount" class="text-xs text-slate-400">0 รายการ</span>
+        </div>
+        <div id="fuelList" class="space-y-2"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CARS MANAGEMENT -->
+    <section id="view-cars" class="hidden space-y-4">
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80">
+        <div class="flex items-center justify-between mb-3">
+          <h3 id="carFormTitle" class="font-bold text-sm">🚗 เพิ่มรถคันใหม่</h3>
+          <button id="cancelEditCarBtn" type="button" onclick="resetCarForm()" class="hidden text-xs text-slate-500 hover:text-slate-700">
+            ยกเลิกแก้ไข
+          </button>
+        </div>
+        <form id="carForm" onsubmit="saveCar(event)" class="space-y-3 text-sm">
+          <input type="hidden" id="editCarId" />
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">ชื่อรถ / รุ่น</label>
+              <input type="text" id="carName" placeholder="เช่น CRV / ISUZU" required class="w-full border border-slate-300 rounded-xl px-3 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">ทะเบียนรถ</label>
+              <input type="text" id="carPlate" placeholder="เช่น 8123 / 4460" required class="w-full border border-slate-300 rounded-xl px-3 py-2" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">ชนิดน้ำมันประจำรถ</label>
+              <select id="carFuelType" class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white">
+                <option value="แก๊สโซฮอล์ 95">แก๊สโซฮอล์ 95</option>
+                <option value="ดีเซล">ดีเซล</option>
+                <option value="แก๊สโซฮอล์ 91">แก๊สโซฮอล์ 91</option>
+                <option value="แก๊สโซฮอล์ E20">แก๊สโซฮอล์ E20</option>
+                <option value="แก๊สโซฮอล์ E85">แก๊สโซฮอล์ E85</option>
+                <option value="เบนซิน 95">เบนซิน 95</option>
+                <option value="ดีเซลพรีเมียม">ดีเซลพรีเมียม</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">เลขไมล์ปัจจุบัน (กม.)</label>
+              <input type="number" id="carOdometer" placeholder="0" required class="w-full border border-slate-300 rounded-xl px-3 py-2" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">ความจุถัง (ลิตร)</label>
+              <input type="number" step="0.1" id="carTankCapacity" placeholder="เช่น 50" class="w-full border border-slate-300 rounded-xl px-3 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">ลมยางมาตรฐาน</label>
+              <input type="text" id="carTirePressure" placeholder="เช่น 32 / 30 PSI" class="w-full border border-slate-300 rounded-xl px-3 py-2" />
+            </div>
+          </div>
+          <button type="submit" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2.5 rounded-xl">
+            บันทึกข้อมูลรถ
+          </button>
+        </form>
+      </div>
+      <div id="carsList" class="space-y-2.5"></div>
+    </section>
+
+    <!-- TAB 4: MAINTENANCE -->
+    <section id="view-maint" class="hidden space-y-4">
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80">
+        <h3 class="font-bold text-sm mb-3">🔧 บันทึกซ่อมบำรุง / เช็กระยะ</h3>
+        <form id="maintForm" onsubmit="saveMaintLog(event)" class="space-y-3 text-sm">
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">เลือกรถ</label>
+              <select id="maintCarId" required class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white"></select>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">รายการซ่อม/เปลี่ยน</label>
+              <input type="text" id="maintType" placeholder="เช่น เปลี่ยนน้ำมันเครื่อง" required class="w-full border border-slate-300 rounded-xl px-3 py-2" />
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">วันที่</label>
+              <input type="date" id="maintDate" required class="w-full border border-slate-300 rounded-xl px-2 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">เลขไมล์</label>
+              <input type="number" id="maintOdometer" required class="w-full border border-slate-300 rounded-xl px-2 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">ค่าใช้จ่าย (฿)</label>
+              <input type="number" step="0.01" id="maintCost" required class="w-full border border-slate-300 rounded-xl px-2 py-2" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">แจ้งเตือนเช็กครั้งถัดไปที่ไมล์ (กม.)</label>
+              <input type="number" id="maintNextOdometer" placeholder="เช่น +10,000 กม." class="w-full border border-slate-300 rounded-xl px-3 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">Note เพิ่มเติม</label>
+              <input type="text" id="maintNote" placeholder="รายละเอียดอะไหล่ / ศูนย์บริการ" class="w-full border border-slate-300 rounded-xl px-3 py-2" />
+            </div>
+          </div>
+          <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-xl">
+            บันทึกประวัติซ่อมบำรุง
+          </button>
+        </form>
+      </div>
+      <div id="maintList" class="space-y-2"></div>
+    </section>
+
+    <!-- TAB 5: DOCUMENTS -->
+    <section id="view-docs" class="hidden space-y-4">
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80">
+        <h3 class="font-bold text-sm mb-3">📄 บันทึกภาษี / พ.ร.บ. / ประกันภัย</h3>
+        <form id="docForm" onsubmit="saveDocument(event)" class="space-y-3 text-sm">
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">เลือกรถ</label>
+              <select id="docCarId" required class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white"></select>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">หมวดหมู่</label>
+              <select id="docCategory" onchange="onDocCategoryChange()" class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white">
+                <option value="ภาษีรถยนต์">ภาษีรถยนต์</option>
+                <option value="พ.ร.บ.">พ.ร.บ.</option>
+                <option value="ประกันภัย">ประกันภัย</option>
+                <option value="อื่นๆ">อื่นๆ (กรอกเอง)</option>
+              </select>
+              <input type="text" id="docCategoryCustom" placeholder="ระบุหมวดหมู่เอกสาร" class="hidden mt-2 w-full border border-blue-300 bg-blue-50/40 rounded-xl px-3 py-2 text-sm" />
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">รายละเอียด</label>
+              <input type="text" id="docTitle" placeholder="ชั้น 1 / ต่อภาษี" required class="w-full border border-slate-300 rounded-xl px-2 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">วันหมดอายุ</label>
+              <input type="date" id="docExpiry" required class="w-full border border-slate-300 rounded-xl px-2 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">ค่าใช้จ่าย (฿)</label>
+              <input type="number" step="0.01" id="docCost" required class="w-full border border-slate-300 rounded-xl px-2 py-2" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-500 mb-1">Note เพิ่มเติม</label>
+            <input type="text" id="docNote" placeholder="เลขกรมธรรม์ / บริษัทประกัน / เงื่อนไข" class="w-full border border-slate-300 rounded-xl px-3 py-2" />
+          </div>
+          <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-xl">
+            บันทึกเอกสาร
+          </button>
+        </form>
+      </div>
+
+      <!-- Document Expiry Alerts Summary inside Docs Tab -->
+      <div id="docsTabAlerts" class="hidden space-y-2"></div>
+
+      <div id="docsList" class="space-y-2"></div>
+    </section>
+
+  </main>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4">
+      <div class="flex justify-between items-center">
+        <h3 class="font-bold text-base">⚙️ ตั้งค่าการเชื่อมต่อ</h3>
+        <button onclick="closeSettingsModal()" class="text-slate-400 hover:text-slate-600 text-xl">&times;</button>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-slate-600 mb-1">Google Apps Script Web App URL (/exec)</label>
+        <input type="url" id="gasUrlInput" placeholder="https://script.google.com/macros/s/.../exec" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs" />
+        <p class="text-[11px] text-slate-400 mt-1">ใช้สำหรับซิงค์ข้อมูล 4 แท็บ และดึงราคาน้ำมันมาตรฐานสด</p>
+      </div>
+      <div class="flex flex-col gap-2">
+        <button onclick="saveGasUrl()" class="w-full bg-blue-600 text-white py-2 rounded-xl text-sm font-medium">บันทึกการตั้งค่า</button>
+        <button onclick="clearSampleData()" class="w-full bg-rose-50 text-rose-600 border border-rose-200 py-2 rounded-xl text-xs font-medium">
+          🗑️ ล้างข้อมูลทั้งหมดในเครื่อง
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULT_GAS_URL = '';
+
+    const STORAGE_KEYS = {
+      GAS_URL: 'carlog_gas_url',
+      CARS: 'carlog_cars_v3',
+      FUEL: 'carlog_fuel_v3',
+      MAINT: 'carlog_maint_v3',
+      DOCS: 'carlog_docs_v3'
+    };
+
+    let liveOilPrices = {
+      'แก๊สโซฮอล์ 95': 35.45,
+      'แก๊สโซฮอล์ 91': 35.08,
+      'แก๊สโซฮอล์ E20': 33.34,
+      'แก๊สโซฮอล์ E85': 33.09,
+      'เบนซิน 95': 43.34,
+      'ดีเซล': 32.94,
+      'ดีเซลพรีเมียม': 44.94
+    };
+
+    function getLocalTodayString() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function setFuelDateToday() {
+      document.getElementById('fuelDate').value = getLocalTodayString();
+    }
+
+    function getGasUrl() {
+      return localStorage.getItem(STORAGE_KEYS.GAS_URL) || DEFAULT_GAS_URL;
+    }
+
+    function getStore(key, fallback = []) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch (e) {
+        return fallback;
+      }
+    }
+
+    function setStore(key, val) {
+      localStorage.setItem(key, JSON.stringify(val));
+    }
+
+    function initApp() {
+      const today = getLocalTodayString();
+      document.getElementById('fuelDate').value = today;
+      document.getElementById('maintDate').value = today;
+      document.getElementById('docExpiry').value = today;
+
+      let cars = getStore(STORAGE_KEYS.CARS, null);
+      if (cars === null) {
+        cars = [
+          { id: 'car_1', name: 'CRV', plate: '8123', currentOdometer: 0, tankCapacity: 57, tirePressure: '32 / 30 PSI', color: '#2563eb', fuelType: 'แก๊สโซฮอล์ 95' },
+          { id: 'car_2', name: 'ISUZU', plate: '4460', currentOdometer: 0, tankCapacity: 76, tirePressure: '35 / 35 PSI', color: '#059669', fuelType: 'ดีเซล' }
+        ];
+        setStore(STORAGE_KEYS.CARS, cars);
+      }
+
+      renderAll();
+      fetchLiveOilPrices(false);
+    }
+
+    async function fetchLiveOilPrices(isManual = false) {
+      const url = getGasUrl();
+      const statusEl = document.getElementById('oilUpdatedAt');
+      if (!url) {
+        statusEl.textContent = 'ราคาอ้างอิง';
+        updateOilPriceBanner(liveOilPrices, 'ราคาอ้างอิง');
+        applySelectedCarFuelAndPrice();
+        return;
+      }
+
+      statusEl.textContent = isManual ? 'กำลังรีเฟรช...' : 'กำลังดึงราคา...';
+      try {
+        const res = await fetch(`${url}?action=oilPrices&_t=${Date.now()}`);
+        const json = await res.json();
+        if (json.status === 'success' && json.oilPrices && json.oilPrices.prices) {
+          liveOilPrices = Object.assign({}, liveOilPrices, json.oilPrices.prices);
+          updateOilPriceBanner(liveOilPrices, `อัปเดต ${json.oilPrices.updatedAt || 'ล่าสุด'}`);
+          applySelectedCarFuelAndPrice();
+        } else {
+          statusEl.textContent = 'ราคาล่าสุด';
+        }
+      } catch (err) {
+        statusEl.textContent = 'ออฟไลน์';
+        updateOilPriceBanner(liveOilPrices, 'ออฟไลน์');
+        applySelectedCarFuelAndPrice();
+      }
+    }
+
+    function updateOilPriceBanner(prices, updatedLabel) {
+      document.getElementById('price-g95').textContent = `${Number(prices['แก๊สโซฮอล์ 95'] || 0).toFixed(2)} ฿`;
+      document.getElementById('price-diesel').textContent = `${Number(prices['ดีเซล'] || 0).toFixed(2)} ฿`;
+      document.getElementById('oilOtherPrices').textContent =
+        `E20: ${Number(prices['แก๊สโซฮอล์ E20'] || 0).toFixed(2)} | 91: ${Number(prices['แก๊สโซฮอล์ 91'] || 0).toFixed(2)}`;
+      document.getElementById('oilUpdatedAt').textContent = updatedLabel;
+    }
+
+    function onFuelCarChange() {
+      applySelectedCarFuelAndPrice();
+    }
+
+    function applySelectedCarFuelAndPrice() {
+      const cars = getStore(STORAGE_KEYS.CARS, []);
+      const selectedCarId = document.getElementById('fuelCarId').value;
+      const car = cars.find(c => String(c.id) === String(selectedCarId));
+      if (!car) return;
+
+      const fuelSelect = document.getElementById('fuelTypeSelect');
+      const customFuelInput = document.getElementById('fuelTypeCustom');
+      if (car.fuelType) {
+        const hasOption = Array.from(fuelSelect.options).some(o => o.value === car.fuelType);
+        if (hasOption) {
+          fuelSelect.value = car.fuelType;
+          customFuelInput.classList.add('hidden');
+        } else {
+          fuelSelect.value = 'อื่นๆ';
+          customFuelInput.classList.remove('hidden');
+          customFuelInput.value = car.fuelType;
+        }
+      }
+      if (car.currentOdometer) {
+        document.getElementById('fuelOdometer').value = car.currentOdometer;
+      }
+      onFuelTypeChange();
+    }
+
+    function onFuelTypeChange() {
+      const selectedFuel = document.getElementById('fuelTypeSelect').value;
+      const customInput = document.getElementById('fuelTypeCustom');
+      const priceInput = document.getElementById('fuelPricePerLiter');
+      const litersInput = document.getElementById('fuelLiters');
+
+      if (selectedFuel === 'อื่นๆ') {
+        customInput.classList.remove('hidden');
+        priceInput.value = '';
+        litersInput.value = '';
+        customInput.focus();
+        return;
+      }
+
+      customInput.classList.add('hidden');
+      const price = liveOilPrices[selectedFuel];
+      if (price !== undefined) {
+        priceInput.value = Number(price).toFixed(2);
+        calcFuel('price');
+      }
+    }
+
+    function onFuelBrandChange() {
+      const selectedBrand = document.getElementById('fuelBrand').value;
+      const customInput = document.getElementById('fuelBrandCustom');
+      if (selectedBrand === 'อื่นๆ') {
+        customInput.classList.remove('hidden');
+        customInput.focus();
+      } else {
+        customInput.classList.add('hidden');
+      }
+    }
+
+    function onDocCategoryChange() {
+      const cat = document.getElementById('docCategory').value;
+      const customInput = document.getElementById('docCategoryCustom');
+      if (cat === 'อื่นๆ') {
+        customInput.classList.remove('hidden');
+        customInput.focus();
+      } else {
+        customInput.classList.add('hidden');
+      }
+    }
+
+    function calcFuel(changedField) {
+      const price = parseFloat(document.getElementById('fuelPricePerLiter').value) || 0;
+      const total = parseFloat(document.getElementById('fuelTotalCost').value) || 0;
+      const liters = parseFloat(document.getElementById('fuelLiters').value) || 0;
+
+      if ((changedField === 'price' || changedField === 'total') && price > 0 && total > 0) {
+        document.getElementById('fuelLiters').value = (total / price).toFixed(2);
+      } else if (changedField === 'liters' && price > 0 && liters > 0) {
+        document.getElementById('fuelTotalCost').value = (liters * price).toFixed(2);
+      }
+    }
+
+    function saveFuelLog(e) {
+      e.preventDefault();
+      const carId = document.getElementById('fuelCarId').value;
+      const odometer = Number(document.getElementById('fuelOdometer').value);
+      const rawFuelType = document.getElementById('fuelTypeSelect').value;
+      const fuelType = rawFuelType === 'อื่นๆ'
+        ? (document.getElementById('fuelTypeCustom').value.trim() || 'อื่นๆ')
+        : rawFuelType;
+
+      const rawBrand = document.getElementById('fuelBrand').value;
+      const brand = rawBrand === 'อื่นๆ'
+        ? (document.getElementById('fuelBrandCustom').value.trim() || 'อื่นๆ')
+        : rawBrand;
+
+      const item = {
+        id: 'fuel_' + Date.now(),
+        carId: carId,
+        brand: brand,
+        fuelType: fuelType,
+        date: document.getElementById('fuelDate').value || getLocalTodayString(),
+        odometer: odometer,
+        liters: Number(document.getElementById('fuelLiters').value),
+        pricePerLiter: Number(document.getElementById('fuelPricePerLiter').value),
+        totalCost: Number(document.getElementById('fuelTotalCost').value),
+        fullTank: document.getElementById('fuelFullTank').checked,
+        note: document.getElementById('fuelNote').value.trim()
+      };
+
+      const logs = getStore(STORAGE_KEYS.FUEL, []);
+      logs.unshift(item);
+      setStore(STORAGE_KEYS.FUEL, logs);
+
+      const cars = getStore(STORAGE_KEYS.CARS, []);
+      const carIdx = cars.findIndex(c => String(c.id) === String(carId));
+      if (carIdx !== -1 && odometer > Number(cars[carIdx].currentOdometer || 0)) {
+        cars[carIdx].currentOdometer = odometer;
+        setStore(STORAGE_KEYS.CARS, cars);
+      }
+
+      document.getElementById('fuelDate').value = getLocalTodayString();
+      document.getElementById('fuelTotalCost').value = '';
+      document.getElementById('fuelLiters').value = '';
+      document.getElementById('fuelFullTank').checked = false;
+      document.getElementById('fuelNote').value = '';
+      document.getElementById('fuelTypeCustom').value = '';
+      document.getElementById('fuelBrandCustom').value = '';
+      renderAll();
+      setStatus('บันทึกการเติมน้ำมันเรียบร้อย ✓');
+    }
+
+    function saveCar(e) {
+      e.preventDefault();
+      const editId = document.getElementById('editCarId').value;
+      const cars = getStore(STORAGE_KEYS.CARS, []);
+      const existing = editId ? cars.find(c => String(c.id) === String(editId)) : null;
+
+      const carObj = {
+        id: editId || ('car_' + Date.now()),
+        name: document.getElementById('carName').value.trim(),
+        plate: document.getElementById('carPlate').value.trim(),
+        fuelType: document.getElementById('carFuelType').value,
+        currentOdometer: Number(document.getElementById('carOdometer').value),
+        tankCapacity: Number(document.getElementById('carTankCapacity').value) || 0,
+        tirePressure: document.getElementById('carTirePressure').value.trim(),
+        color: existing ? existing.color : '#2563eb'
+      };
+
+      if (editId) {
+        const idx = cars.findIndex(c => String(c.id) === String(editId));
+        if (idx !== -1) cars[idx] = carObj;
+      } else {
+        cars.push(carObj);
+      }
+
+      setStore(STORAGE_KEYS.CARS, cars);
+      resetCarForm();
+      renderAll();
+      setStatus('บันทึกข้อมูลรถแล้ว');
+    }
+
+    function editCar(id) {
+      const cars = getStore(STORAGE_KEYS.CARS, []);
+      const car = cars.find(c => String(c.id) === String(id));
+      if (!car) return;
+      document.getElementById('editCarId').value = car.id;
+      document.getElementById('carName').value = car.name;
+      document.getElementById('carPlate').value = car.plate;
+      document.getElementById('carFuelType').value = car.fuelType || 'แก๊สโซฮอล์ 95';
+      document.getElementById('carOdometer').value = car.currentOdometer || 0;
+      document.getElementById('carTankCapacity').value = car.tankCapacity || '';
+      document.getElementById('carTirePressure').value = car.tirePressure || '';
+      document.getElementById('carFormTitle').textContent = `✏️ แก้ไขรถ: ${car.name}`;
+      document.getElementById('cancelEditCarBtn').classList.remove('hidden');
+      switchTab('cars');
+    }
+
+    function deleteCar(id) {
+      const cars = getStore(STORAGE_KEYS.CARS, []);
+      const car = cars.find(c => String(c.id) === String(id));
+      if (!car) return;
+      if (!confirm(`ยืนยันลบรถ "${car.name} (${car.plate})" ออกจากรายการในเครื่อง?`)) return;
+      const filtered = cars.filter(c => String(c.id) !== String(id));
+      setStore(STORAGE_KEYS.CARS, filtered);
+      resetCarForm();
+      renderAll();
+      setStatus(`ลบรถ ${car.name} แล้ว`);
+    }
+
+    function resetCarForm() {
+      document.getElementById('carForm').reset();
+      document.getElementById('editCarId').value = '';
+      document.getElementById('carFormTitle').textContent = '🚗 เพิ่มรถคันใหม่';
+      document.getElementById('cancelEditCarBtn').classList.add('hidden');
+    }
+
+    function saveMaintLog(e) {
+      e.preventDefault();
+      const logs = getStore(STORAGE_KEYS.MAINT, []);
+      logs.unshift({
+        id: 'maint_' + Date.now(),
+        carId: document.getElementById('maintCarId').value,
+        type: document.getElementById('maintType').value.trim(),
+        date: document.getElementById('maintDate').value,
+        odometer: Number(document.getElementById('maintOdometer').value),
+        cost: Number(document.getElementById('maintCost').value),
+        nextOdometer: Number(document.getElementById('maintNextOdometer').value) || 0,
+        note: document.getElementById('maintNote').value.trim()
+      });
+      setStore(STORAGE_KEYS.MAINT, logs);
+      document.getElementById('maintType').value = '';
+      document.getElementById('maintCost').value = '';
+      document.getElementById('maintNextOdometer').value = '';
+      document.getElementById('maintNote').value = '';
+      renderAll();
+      setStatus('บันทึกประวัติซ่อมบำรุงแล้ว');
+    }
+
+    function saveDocument(e) {
+      e.preventDefault();
+      const rawCat = document.getElementById('docCategory').value;
+      const category = rawCat === 'อื่นๆ'
+        ? (document.getElementById('docCategoryCustom').value.trim() || 'อื่นๆ')
+        : rawCat;
+
+      const docs = getStore(STORAGE_KEYS.DOCS, []);
+      docs.unshift({
+        id: 'doc_' + Date.now(),
+        carId: document.getElementById('docCarId').value,
+        category: category,
+        title: document.getElementById('docTitle').value.trim(),
+        expiryDate: document.getElementById('docExpiry').value,
+        cost: Number(document.getElementById('docCost').value),
+        note: document.getElementById('docNote').value.trim()
+      });
+      setStore(STORAGE_KEYS.DOCS, docs);
+      document.getElementById('docTitle').value = '';
+      document.getElementById('docCost').value = '';
+      document.getElementById('docNote').value = '';
+      document.getElementById('docCategoryCustom').value = '';
+      renderAll();
+      setStatus('บันทึกเอกสารแล้ว');
+    }
+
+    function onOverviewPeriodChange() {
+      const period = document.getElementById('overviewPeriodFilter').value;
+      const customBox = document.getElementById('overviewCustomRange');
+      if (period === 'CUSTOM') {
+        customBox.classList.remove('hidden');
+        const today = getLocalTodayString();
+        if (!document.getElementById('overviewStartDate').value) {
+          document.getElementById('overviewStartDate').value = today.slice(0, 8) + '01';
+        }
+        if (!document.getElementById('overviewEndDate').value) {
+          document.getElementById('overviewEndDate').value = today;
+        }
+      } else {
+        customBox.classList.add('hidden');
+      }
+      renderOverviewAndHistory();
+    }
+
+    function filterByPeriod(items, dateField) {
+      const period = document.getElementById('overviewPeriodFilter').value || 'ALL';
+      if (period === 'ALL') return items;
+
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = now.getMonth();
+
+      return items.filter(item => {
+        const dStr = String(item[dateField] || '');
+        if (!dStr) return false;
+        const d = new Date(dStr + 'T00:00:00');
+        if (isNaN(d.getTime())) return false;
+
+        if (period === 'THIS_MONTH') {
+          return d.getFullYear() === y && d.getMonth() === m;
+        }
+        if (period === 'LAST_MONTH') {
+          const prevMonth = m === 0 ? 11 : m - 1;
+          const prevYear = m === 0 ? y - 1 : y;
+          return d.getFullYear() === prevYear && d.getMonth() === prevMonth;
+        }
+        if (period === 'LAST_3_MONTHS') {
+          const start = new Date(y, m - 2, 1);
+          return d >= start && d <= now;
+        }
+        if (period === 'THIS_YEAR') {
+          return d.getFullYear() === y;
+        }
+        if (period === 'CUSTOM') {
+          const sVal = document.getElementById('overviewStartDate').value;
+          const eVal = document.getElementById('overviewEndDate').value;
+          if (sVal && dStr < sVal) return false;
+          if (eVal && dStr > eVal) return false;
+          return true;
+        }
+        return true;
+      });
+    }
+
+    function renderAll() {
+      const cars = getStore(STORAGE_KEYS.CARS, []);
+      const carMap = {};
+      cars.forEach(c => { carMap[c.id] = c; });
+
+      const fuelSel = document.getElementById('fuelCarId');
+      const prevFuelCar = fuelSel.value;
+      fuelSel.innerHTML = cars.map(c =>
+        `<option value="${c.id}">${c.name} (${c.plate}) - ${c.fuelType || ''}</option>`
+      ).join('');
+      if (prevFuelCar && cars.some(c => String(c.id) === String(prevFuelCar))) {
+        fuelSel.value = prevFuelCar;
+      }
+
+      ['maintCarId', 'docCarId'].forEach(selId => {
+        const sel = document.getElementById(selId);
+        const prev = sel.value;
+        sel.innerHTML = cars.map(c =>
+          `<option value="${c.id}">${c.name}${c.plate ? ` (${c.plate})` : ''}</option>`
+        ).join('');
+        if (prev && cars.some(c => String(c.id) === String(prev))) {
+          sel.value = prev;
+        }
+      });
+
+      const filterSel = document.getElementById('overviewCarFilter');
+      const prevFilter = filterSel.value;
+      filterSel.innerHTML = `<option value="ALL">ทุกคัน</option>` + cars.map(c =>
+        `<option value="${c.id}">${c.name}</option>`
+      ).join('');
+      if (prevFilter && (prevFilter === 'ALL' || cars.some(c => String(c.id) === String(prevFilter)))) {
+        filterSel.value = prevFilter;
+      }
+
+      applySelectedCarFuelAndPrice();
+      renderCarsList(cars);
+      renderMaintList(carMap);
+      renderDocsList(carMap);
+      renderOverviewAndHistory(carMap);
+      renderSmartAlerts(cars, carMap);
+    }
+
+    function renderCarsList(cars) {
+      document.getElementById('carsList').innerHTML = cars.map(c => `
+        <div class="bg-white p-3.5 rounded-2xl border border-slate-200 flex justify-between items-start gap-2">
+          <div class="space-y-1">
+            <div class="font-bold text-sm text-slate-900">${c.name} <span class="text-xs font-normal text-slate-500">ทะเบียน ${c.plate || '-'}</span></div>
+            <div class="text-xs text-slate-600">
+              น้ำมันหลัก: <span class="font-semibold text-blue-600">${c.fuelType || 'ไม่ระบุ'}</span>
+              • ไมล์: <span class="font-semibold">${Number(c.currentOdometer || 0).toLocaleString()}</span> กม.
+            </div>
+            <div class="text-[11px] text-slate-400">
+              ถัง: ${c.tankCapacity ? `${c.tankCapacity} ลิตร` : '-'} • ลมยาง: ${c.tirePressure || '-'}
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="editCar('${c.id}')" class="text-xs bg-blue-50 text-blue-700 hover:bg-blue-100 px-2.5 py-1.5 rounded-lg font-medium">แก้ไข</button>
+            <button onclick="deleteCar('${c.id}')" class="text-xs bg-rose-50 text-rose-600 hover:bg-rose-100 px-2.5 py-1.5 rounded-lg font-medium">ลบ</button>
+          </div>
+        </div>
+      `).join('') || '<p class="text-xs text-slate-400 text-center py-4">ยังไม่มีข้อมูลรถ</p>';
+    }
+
+    function renderOverviewAndHistory(preCarMap) {
+      const cars = getStore(STORAGE_KEYS.CARS, []);
+      const carMap = preCarMap || Object.fromEntries(cars.map(c => [c.id, c]));
+      const selectedCar = document.getElementById('overviewCarFilter').value || 'ALL';
+
+      const allFuel = getStore(STORAGE_KEYS.FUEL, []);
+      const allMaint = getStore(STORAGE_KEYS.MAINT, []);
+      const allDocs = getStore(STORAGE_KEYS.DOCS, []);
+
+      let fuelLogs = selectedCar === 'ALL' ? allFuel : allFuel.filter(x => String(x.carId) === String(selectedCar));
+      let maintLogs = selectedCar === 'ALL' ? allMaint : allMaint.filter(x => String(x.carId) === String(selectedCar));
+      let docLogs = selectedCar === 'ALL' ? allDocs : allDocs.filter(x => String(x.carId) === String(selectedCar));
+
+      fuelLogs = filterByPeriod(fuelLogs, 'date');
+      maintLogs = filterByPeriod(maintLogs, 'date');
+      docLogs = filterByPeriod(docLogs, 'expiryDate');
+
+      const totalFuelCost = fuelLogs.reduce((s, x) => s + Number(x.totalCost || 0), 0);
+      const totalLiters = fuelLogs.reduce((s, x) => s + Number(x.liters || 0), 0);
+      const totalOtherCost =
+        maintLogs.reduce((s, x) => s + Number(x.cost || 0), 0) +
+        docLogs.reduce((s, x) => s + Number(x.cost || 0), 0);
+
+      const odos = fuelLogs.map(x => Number(x.odometer || 0)).filter(n => n > 0);
+      let kmPerLiterText = '-';
+      if (odos.length >= 2 && totalLiters > 0) {
+        const diffKm = Math.max(...odos) - Math.min(...odos);
+        if (diffKm > 0) {
+          kmPerLiterText = `${(diffKm / totalLiters).toFixed(1)} กม./ลิตร`;
+        }
+      }
+
+      document.getElementById('statFuelCost').textContent = `${totalFuelCost.toLocaleString(undefined, { maximumFractionDigits: 0 })} ฿`;
+      document.getElementById('statFuelLiters').textContent = `${totalLiters.toFixed(2)} ลิตร`;
+      document.getElementById('statKmPerLiter').textContent = kmPerLiterText;
+      document.getElementById('statOtherCost').textContent = `${totalOtherCost.toLocaleString(undefined, { maximumFractionDigits: 0 })} ฿`;
+      document.getElementById('fuelHistoryCount').textContent = `${fuelLogs.length} รายการ`;
+
+      document.getElementById('fuelList').innerHTML = fuelLogs.map(item => {
+        const car = carMap[item.carId];
+        return `
+          <div class="bg-white p-3.5 rounded-2xl border border-slate-200 flex justify-between items-start gap-2">
+            <div class="space-y-0.5">
+              <div class="text-xs font-bold text-slate-800 flex flex-wrap items-center gap-1.5">
+                <span>${car ? car.name : 'รถ'}</span>
+                <span class="text-blue-600">• ${item.fuelType || ''}</span>
+                <span class="text-slate-500 font-normal">(${item.brand || '-'})</span>
+                ${item.fullTank ? '<span class="bg-emerald-100 text-emerald-800 text-[10px] px-1.5 py-0.5 rounded-md font-semibold">เต็มถัง</span>' : ''}
+              </div>
+              <div class="text-[11px] text-slate-500">
+                ${item.date} • ${Number(item.liters || 0).toFixed(2)} ลิตร @ ${Number(item.pricePerLiter || 0).toFixed(2)} ฿ • ไมล์ ${Number(item.odometer || 0).toLocaleString()}
+              </div>
+              ${item.note ? `<div class="text-[11px] text-slate-600 bg-slate-50 px-2 py-1 rounded-lg mt-1">หมายเหตุ: ${item.note}</div>` : ''}
+            </div>
+            <div class="font-bold text-sm text-slate-900 shrink-0">${Number(item.totalCost || 0).toLocaleString()} ฿</div>
+          </div>
+        `;
+      }).join('') || '<p class="text-xs text-slate-400 text-center py-6 bg-white rounded-2xl border border-slate-200">ไม่มีประวัติการเติมน้ำมันในช่วงเวลานี้</p>';
+    }
+
+    function renderMaintList(carMap) {
+      const maintLogs = getStore(STORAGE_KEYS.MAINT, []);
+      document.getElementById('maintList').innerHTML = maintLogs.map(item => {
+        const car = carMap[item.carId];
+        return `
+          <div class="bg-white p-3.5 rounded-2xl border border-slate-200 flex justify-between items-start gap-2">
+            <div class="space-y-0.5">
+              <div class="text-xs font-bold text-slate-800">${item.type} <span class="text-blue-600 font-medium">(${car ? car.name : '-'})</span></div>
+              <div class="text-[11px] text-slate-500">${item.date} • ไมล์ ${Number(item.odometer || 0).toLocaleString()} กม.</div>
+              ${item.nextOdometer ? `<div class="text-[11px] text-amber-700 font-medium">🔔 นัดเช็กถัดไปที่ไมล์: ${Number(item.nextOdometer).toLocaleString()} กม.</div>` : ''}
+              ${item.note ? `<div class="text-[11px] text-slate-600 bg-slate-50 px-2 py-1 rounded-lg mt-1">Note: ${item.note}</div>` : ''}
+            </div>
+            <div class="font-bold text-sm text-slate-900 shrink-0">${Number(item.cost || 0).toLocaleString()} ฿</div>
+          </div>
+        `;
+      }).join('') || '<p class="text-xs text-slate-400 text-center py-4">ยังไม่มีประวัติซ่อมบำรุง</p>';
+    }
+
+    function getDocExpiryStatus(expiryDateStr) {
+      if (!expiryDateStr) return { badge: '', cardBorder: 'border-slate-200' };
+      const now = new Date();
+      now.setHours(0, 0, 0, 0);
+      const exp = new Date(expiryDateStr + 'T00:00:00');
+      if (isNaN(exp.getTime())) return { badge: '', cardBorder: 'border-slate-200' };
+
+      const diffDays = Math.ceil((exp - now) / (1000 * 60 * 60 * 24));
+      if (diffDays < 0) {
+        return {
+          badge: `<span class="bg-rose-100 text-rose-700 text-[10px] px-2 py-0.5 rounded-md font-bold">⚠️ หมดอายุแล้ว ${Math.abs(diffDays)} วัน</span>`,
+          cardBorder: 'border-rose-300 bg-rose-50/30'
+        };
+      }
+      if (diffDays === 0) {
+        return {
+          badge: `<span class="bg-rose-100 text-rose-700 text-[10px] px-2 py-0.5 rounded-md font-bold">⚠️ หมดอายุวันนี้!</span>`,
+          cardBorder: 'border-rose-300 bg-rose-50/30'
+        };
+      }
+      if (diffDays <= 45) {
+        return {
+          badge: `<span class="bg-amber-100 text-amber-800 text-[10px] px-2 py-0.5 rounded-md font-bold">⏰ เหลืออีก ${diffDays} วัน</span>`,
+          cardBorder: 'border-amber-300 bg-amber-50/30'
+        };
+      }
+      return {
+        badge: `<span class="bg-emerald-50 text-emerald-700 text-[10px] px-2 py-0.5 rounded-md font-medium">ปกติ (อีก ${diffDays} วัน)</span>`,
+        cardBorder: 'border-slate-200'
+      };
+    }
+
+    function renderDocsList(carMap) {
+      const docs = getStore(STORAGE_KEYS.DOCS, []);
+      document.getElementById('docsList').innerHTML = docs.map(item => {
+        const car = carMap[item.carId];
+        const status = getDocExpiryStatus(item.expiryDate);
+        return `
+          <div class="bg-white p-3.5 rounded-2xl border ${status.cardBorder} flex justify-between items-start gap-2">
+            <div class="space-y-1">
+              <div class="text-xs font-bold text-slate-800 flex flex-wrap items-center gap-1.5">
+                <span>[${item.category}] ${item.title}</span>
+                <span class="text-blue-600 font-medium">(${car ? car.name : '-'})</span>
+                ${status.badge}
+              </div>
+              <div class="text-[11px] text-slate-600 font-medium">วันหมดอายุ: ${item.expiryDate}</div>
+              ${item.note ? `<div class="text-[11px] text-slate-600 bg-slate-50 px-2 py-1 rounded-lg mt-1">Note: ${item.note}</div>` : ''}
+            </div>
+            <div class="font-bold text-sm text-slate-900 shrink-0">${Number(item.cost || 0).toLocaleString()} ฿</div>
+          </div>
+        `;
+      }).join('') || '<p class="text-xs text-slate-400 text-center py-4">ยังไม่มีข้อมูลเอกสาร</p>';
+    }
+
+    function renderSmartAlerts(cars, carMap) {
+      const globalAlerts = [];
+      const docOnlyAlerts = [];
+      const now = new Date();
+      now.setHours(0, 0, 0, 0);
+
+      // แจ้งเตือนเอกสารใกล้หมดอายุ (ภายใน 45 วัน) หรือหมดอายุแล้ว
+      const docs = getStore(STORAGE_KEYS.DOCS, []);
+      docs.forEach(d => {
+        if (!d.expiryDate) return;
+        const exp = new Date(d.expiryDate + 'T00:00:00');
+        if (isNaN(exp.getTime())) return;
+        const diffDays = Math.ceil((exp - now) / (1000 * 60 * 60 * 24));
+        const carName = carMap[d.carId] ? carMap[d.carId].name : 'รถ';
+        if (diffDays < 0) {
+          const html = `<div class="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-3.5 py-2 text-xs font-semibold">⚠️ ${carName}: [${d.category}] ${d.title} หมดอายุแล้ว (${d.expiryDate})</div>`;
+          globalAlerts.push(html);
+          docOnlyAlerts.push(html);
+        } else if (diffDays === 0) {
+          const html = `<div class="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-3.5 py-2 text-xs font-semibold">⚠️ ${carName}: [${d.category}] ${d.title} หมดอายุวันนี้ (${d.expiryDate})</div>`;
+          globalAlerts.push(html);
+          docOnlyAlerts.push(html);
+        } else if (diffDays <= 45) {
+          const html = `<div class="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-3.5 py-2 text-xs font-semibold">⏰ ${carName}: [${d.category}] ${d.title} จะหมดอายุในอีก ${diffDays} วัน (${d.expiryDate})</div>`;
+          globalAlerts.push(html);
+          docOnlyAlerts.push(html);
+        }
+      });
+
+      // แจ้งเตือนซ่อมบำรุงใกล้ถึงระยะไมล์นัดหมาย (ภายใน 1,000 กม.)
+      const maints = getStore(STORAGE_KEYS.MAINT, []);
+      maints.forEach(m => {
+        if (!m.nextOdometer) return;
+        const car = carMap[m.carId];
+        const currentOdo = car ? Number(car.currentOdometer || 0) : 0;
+        const remainKm = Number(m.nextOdometer) - currentOdo;
+        if (remainKm <= 0) {
+          globalAlerts.push(`<div class="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-3.5 py-2 text-xs font-semibold">🔧 ${car ? car.name : 'รถ'}: ถึงระยะเช็ก "${m.type}" ที่ไมล์ ${Number(m.nextOdometer).toLocaleString()} กม. แล้ว</div>`);
+        } else if (remainKm <= 1000) {
+          globalAlerts.push(`<div class="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-3.5 py-2 text-xs font-semibold">🔔 ${car ? car.name : 'รถ'}: อีก ${remainKm.toLocaleString()} กม. ถึงระยะเช็ก "${m.type}"</div>`);
+        }
+      });
+
+      const box = document.getElementById('smartAlertsBox');
+      if (globalAlerts.length > 0) {
+        box.innerHTML = globalAlerts.join('');
+        box.classList.remove('hidden');
+      } else {
+        box.innerHTML = '';
+        box.classList.add('hidden');
+      }
+
+      const docsAlertBox = document.getElementById('docsTabAlerts');
+      if (docOnlyAlerts.length > 0) {
+        docsAlertBox.innerHTML = docOnlyAlerts.join('');
+        docsAlertBox.classList.remove('hidden');
+      } else {
+        docsAlertBox.innerHTML = '';
+        docsAlertBox.classList.add('hidden');
+      }
+    }
+
+    async function syncToSheets() {
+      const url = getGasUrl();
+      if (!url) return alert('กรุณาตั้งค่า Google Apps Script URL ในเมนู ⚙️ ก่อนครับ');
+      setStatus('กำลังซิงค์ขึ้น Google Sheets...');
+      try {
+        const payload = {
+          action: 'sync',
+          data: {
+            Fuel_Logs: getStore(STORAGE_KEYS.FUEL, []),
+            Cars: getStore(STORAGE_KEYS.CARS, []),
+            Maintenance_Logs: getStore(STORAGE_KEYS.MAINT, []),
+            Documents: getStore(STORAGE_KEYS.DOCS, [])
+          }
+        };
+        const res = await fetch(url, {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+        const json = await res.json();
+        if (json.status === 'success') {
+          setStatus('ซิงค์ขึ้นชีตครบ 4 แท็บสำเร็จ ✓');
+        } else {
+          setStatus('ซิงค์ไม่สำเร็จ: ' + (json.message || ''));
+        }
+      } catch (err) {
+        setStatus('เกิดข้อผิดพลาดในการซิงค์');
+      }
+    }
+
+    async function pullFromSheets() {
+      const url = getGasUrl();
+      if (!url) return alert('กรุณาตั้งค่า Google Apps Script URL ในเมนู ⚙️ ก่อนครับ');
+      setStatus('กำลังดึงข้อมูลจาก Google Sheets...');
+      try {
+        const res = await fetch(`${url}?action=pull&_t=${Date.now()}`);
+        const json = await res.json();
+        if (json.status === 'success' && json.data) {
+          setStore(STORAGE_KEYS.CARS, Array.isArray(json.data.Cars) ? json.data.Cars : []);
+          setStore(STORAGE_KEYS.FUEL, Array.isArray(json.data.Fuel_Logs) ? json.data.Fuel_Logs : []);
+          setStore(STORAGE_KEYS.MAINT, Array.isArray(json.data.Maintenance_Logs) ? json.data.Maintenance_Logs : []);
+          setStore(STORAGE_KEYS.DOCS, Array.isArray(json.data.Documents) ? json.data.Documents : []);
+
+          if (json.oilPrices && json.oilPrices.prices) {
+            liveOilPrices = Object.assign({}, liveOilPrices, json.oilPrices.prices);
+            updateOilPriceBanner(liveOilPrices, `อัปเดต ${json.oilPrices.updatedAt || 'ล่าสุด'}`);
+          }
+          renderAll();
+          setStatus('ดึงข้อมูลล่าสุดตรงกับชีตแล้ว ✓');
+        } else {
+          setStatus('ดึงข้อมูลไม่สำเร็จ');
+        }
+      } catch (err) {
+        setStatus('เชื่อมต่อ Google Sheets ไม่ได้');
+      }
+    }
+
+    function switchTab(tab) {
+      ['fuel', 'overview', 'cars', 'maint', 'docs'].forEach(t => {
+        document.getElementById('view-' + t).classList.toggle('hidden', t !== tab);
+        document.getElementById('tab-' + t).classList.toggle('tab-active', t === tab);
+      });
+    }
+
+    function openSettingsModal() {
+      document.getElementById('gasUrlInput').value = getGasUrl();
+      document.getElementById('settingsModal').classList.remove('hidden');
+      document.getElementById('settingsModal').classList.add('flex');
+    }
+
+    function closeSettingsModal() {
+      document.getElementById('settingsModal').classList.add('hidden');
+      document.getElementById('settingsModal').classList.remove('flex');
+    }
+
+    function saveGasUrl() {
+      const val = document.getElementById('gasUrlInput').value.trim();
+      localStorage.setItem(STORAGE_KEYS.GAS_URL, val);
+      closeSettingsModal();
+      setStatus('บันทึกการตั้งค่าเรียบร้อย');
+      fetchLiveOilPrices(true);
+    }
+
+    function clearSampleData() {
+      if (!confirm('ยืนยันล้างข้อมูลทั้งหมดในเครื่องนี้? (ไม่ลบข้อมูลใน Google Sheets)')) return;
+      setStore(STORAGE_KEYS.CARS, []);
+      setStore(STORAGE_KEYS.FUEL, []);
+      setStore(STORAGE_KEYS.MAINT, []);
+      setStore(STORAGE_KEYS.DOCS, []);
+      renderAll();
+      closeSettingsModal();
+      setStatus('ล้างข้อมูลในเครื่องแล้ว');
+    }
+
+    function setStatus(msg) {
+      document.getElementById('syncStatusText').textContent = msg;
+    }
+
+    window.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>
